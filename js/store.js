@@ -1,6 +1,7 @@
 /* Estado da aplicação em memória + persistência no IndexedDB + cálculos financeiros. */
 import { db } from './db.js';
 import { guessCategoryIcon } from './icons.js';
+import { zoomDataUrl } from './ui.js';
 import { uid, todayISO, addMonths, monthKey, shiftMonthKey, currentMonthKey, normalize } from './utils.js';
 
 export const DEFAULT_METHODS = ['Pix', 'Cartão de crédito', 'Cartão de débito', 'Dinheiro', 'Boleto'];
@@ -83,6 +84,7 @@ export async function load() {
   if (!m.categories || migrated.changed) await saveMeta('categories');
   if (!m.methods) await saveMeta('methods');
   if (!m.settings) await saveMeta('settings');
+  await migrateLogos();
   return processSubscriptions();
 }
 
@@ -428,6 +430,25 @@ const splitForCharge = (split) => (split && split.length
   ? { people: split.map((p) => ({ id: p.id, name: p.name, amount: p.amount, receivedAt: null, reimbursementId: null })) }
   : null);
 
+/**
+ * Logos antigas eram exibidas com zoom de 12% via CSS. Agora a imagem salva é exatamente o que aparece
+ * (o enquadramento é feito no editor), então aplicamos esse zoom uma única vez nas logos antigas.
+ */
+async function migrateLogos() {
+  if (state.settings.logosV2) return;
+  const subs = state.subscriptions.filter((s) => s.logo);
+  for (const sub of subs) {
+    try {
+      const logo = await zoomDataUrl(sub.logo, 1.12);
+      const updated = { ...sub, logo };
+      await db.put('subscriptions', updated);
+      state.subscriptions = state.subscriptions.map((s) => (s.id === sub.id ? updated : s));
+    } catch { /* mantém a logo original se não conseguir processar */ }
+  }
+  state.settings = { ...state.settings, logosV2: true };
+  await saveMeta('settings');
+}
+
 /** Logo (imagem) da assinatura, se houver — usada no lugar da inicial em todo o app. */
 export const subLogo = (id) => (id ? state.subscriptions.find((s) => s.id === id)?.logo || null : null);
 
@@ -732,6 +753,7 @@ export async function replaceAll(data) {
     ]
   });
   Object.assign(state, next);
+  await migrateLogos();
   emit();
 }
 

@@ -217,3 +217,210 @@ export function applyGlass(value) {
   const v = Math.max(0, Math.min(100, Number.isFinite(Number(value)) ? Number(value) : 55));
   document.documentElement.style.setProperty('--glass-alpha', (0.12 + (v / 100) * 0.68).toFixed(3));
 }
+
+/* ======================= Editor de ícone (enquadramento da logo) ======================= */
+
+export function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Não foi possível ler essa imagem.'));
+    img.src = src;
+  });
+}
+
+/** Aplica zoom central a um ícone já salvo (usado para migrar logos antigas). */
+export async function zoomDataUrl(src, factor = 1.12, size = 160) {
+  const img = await loadImage(src);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  const d = size * factor;
+  ctx.drawImage(img, (size - d) / 2, (size - d) / 2, d, d);
+  return canvas.toDataURL('image/png');
+}
+
+/**
+ * Abre o editor para enquadrar a imagem num quadrado (arrastar, pinça/zoom e cor de fundo).
+ * `source` pode ser um File ou uma URL (data:). Resolve com o ícone PNG 160×160 ou null se cancelar.
+ */
+export function openLogoEditor(source) {
+  return new Promise((resolve) => {
+    const isFile = source instanceof Blob;
+    const url = isFile ? URL.createObjectURL(source) : source;
+    const OUT = 160;
+    const st = { scale: 1, min: 1, max: 4, x: 0, y: 0, bg: 'transparent', w: 0, h: 0, S: 260 };
+
+    const root = document.createElement('div');
+    root.className = 'logo-editor';
+    root.innerHTML = `
+      <div class="le-backdrop"></div>
+      <section class="le-panel glass" role="dialog" aria-modal="true" aria-label="Ajustar ícone">
+        <header class="le-head">
+          <button type="button" class="link" data-le="cancel">Cancelar</button>
+          <strong>Ajustar ícone</strong>
+          <button type="button" class="link strong" data-le="ok">Usar</button>
+        </header>
+        <div class="le-stage-wrap">
+          <div class="le-stage" data-bg="transparent">
+            <img class="le-img" alt="" draggable="false">
+            <div class="le-mask" aria-hidden="true"></div>
+          </div>
+          <div class="le-side">
+            <span class="label">Prévia</span>
+            <canvas class="le-preview lg" width="88" height="88"></canvas>
+            <canvas class="le-preview" width="56" height="56"></canvas>
+          </div>
+        </div>
+        <p class="le-hint">Arraste para posicionar · use dois dedos ou o controle para o zoom</p>
+        <div class="le-zoom">
+          <span aria-hidden="true">−</span>
+          <input type="range" class="range" min="0" max="1000" step="1" aria-label="Zoom">
+          <span aria-hidden="true">+</span>
+        </div>
+        <div class="le-row">
+          <span class="label">Fundo</span>
+          <div class="segmented small">
+            <button type="button" class="seg active" data-bg="transparent">Transparente</button>
+            <button type="button" class="seg" data-bg="#ffffff">Branco</button>
+            <button type="button" class="seg" data-bg="#000000">Preto</button>
+          </div>
+        </div>
+        <div class="le-row actions">
+          <button type="button" class="btn sm ghost" data-le="fit">Imagem inteira</button>
+          <button type="button" class="btn sm ghost" data-le="fill">Preencher</button>
+        </div>
+      </section>`;
+    document.body.appendChild(root);
+
+    const stage = root.querySelector('.le-stage');
+    const imgEl = root.querySelector('.le-img');
+    const range = root.querySelector('input[type="range"]');
+    const previews = [...root.querySelectorAll('.le-preview')];
+
+    const toRange = (s) => Math.round((Math.log(s / st.min) / Math.log(st.max / st.min)) * 1000);
+    const fromRange = (v) => st.min * Math.pow(st.max / st.min, v / 1000);
+    const clamp = () => {
+      const iw = st.w * st.scale;
+      const ih = st.h * st.scale;
+      const lx = Math.abs(iw - st.S) / 2;
+      const ly = Math.abs(ih - st.S) / 2;
+      st.x = Math.max(-lx, Math.min(lx, st.x));
+      st.y = Math.max(-ly, Math.min(ly, st.y));
+    };
+    const draw = (ctx, size) => {
+      const k = size / st.S;
+      ctx.clearRect(0, 0, size, size);
+      if (st.bg !== 'transparent') { ctx.fillStyle = st.bg; ctx.fillRect(0, 0, size, size); }
+      const iw = st.w * st.scale * k;
+      const ih = st.h * st.scale * k;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(imgEl, size / 2 + st.x * k - iw / 2, size / 2 + st.y * k - ih / 2, iw, ih);
+    };
+    const render = () => {
+      clamp();
+      imgEl.style.width = `${st.w * st.scale}px`;
+      imgEl.style.height = `${st.h * st.scale}px`;
+      imgEl.style.transform = `translate(calc(-50% + ${st.x}px), calc(-50% + ${st.y}px))`;
+      stage.dataset.bg = st.bg;
+      stage.style.setProperty('--le-bg', st.bg);
+      previews.forEach((cv) => draw(cv.getContext('2d'), cv.width));
+    };
+    const setScale = (s, cx = 0, cy = 0) => {
+      const ns = Math.max(st.min, Math.min(st.max, s));
+      // Mantém o ponto sob os dedos no lugar ao dar zoom.
+      st.x = cx - ((cx - st.x) * ns) / st.scale;
+      st.y = cy - ((cy - st.y) * ns) / st.scale;
+      st.scale = ns;
+      range.value = String(toRange(ns));
+      render();
+    };
+
+    imgEl.onload = () => {
+      st.S = stage.clientWidth;
+      st.w = imgEl.naturalWidth;
+      st.h = imgEl.naturalHeight;
+      const fit = st.S / Math.max(st.w, st.h);
+      const fill = st.S / Math.min(st.w, st.h);
+      st.min = fit * 0.5;
+      st.max = fill * 5;
+      st.fit = fit;
+      st.fill = fill;
+      // Imagens quase quadradas começam preenchendo o quadro; logos largas/altas começam inteiras.
+      const ratio = st.w / st.h;
+      st.scale = ratio > 0.8 && ratio < 1.25 ? fill : fit;
+      range.value = String(toRange(st.scale));
+      render();
+    };
+    imgEl.onerror = () => { close(null); toast('Não foi possível ler essa imagem.', 'error'); };
+    imgEl.src = url;
+
+    range.addEventListener('input', () => setScale(fromRange(Number(range.value))));
+
+    /* Arrastar e pinça com Pointer Events */
+    const pointers = new Map();
+    let pinch = null;
+    stage.addEventListener('pointerdown', (e) => {
+      stage.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), scale: st.scale };
+      }
+    });
+    stage.addEventListener('pointermove', (e) => {
+      const prev = pointers.get(e.pointerId);
+      if (!prev) return;
+      const cur = { x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, cur);
+      if (pointers.size === 2 && pinch) {
+        const [a, b] = [...pointers.values()];
+        const rect = stage.getBoundingClientRect();
+        const cx = (a.x + b.x) / 2 - rect.left - rect.width / 2;
+        const cy = (a.y + b.y) / 2 - rect.top - rect.height / 2;
+        setScale(pinch.scale * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d), cx, cy);
+      } else if (pointers.size === 1) {
+        st.x += cur.x - prev.x;
+        st.y += cur.y - prev.y;
+        render();
+      }
+    });
+    const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; };
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      setScale(st.scale * (e.deltaY < 0 ? 1.06 : 1 / 1.06));
+    }, { passive: false });
+
+    const close = (result) => {
+      if (isFile) URL.revokeObjectURL(url);
+      root.classList.remove('open');
+      setTimeout(() => root.remove(), 200);
+      resolve(result);
+    };
+    root.addEventListener('click', (e) => {
+      const bgBtn = e.target.closest('[data-bg]');
+      if (bgBtn && bgBtn.classList.contains('seg')) {
+        st.bg = bgBtn.dataset.bg;
+        root.querySelectorAll('.seg[data-bg]').forEach((b) => b.classList.toggle('active', b === bgBtn));
+        render();
+        return;
+      }
+      const act = e.target.closest('[data-le]')?.dataset.le;
+      if (act === 'cancel') close(null);
+      else if (act === 'fit') { st.x = 0; st.y = 0; setScale(st.fit); }
+      else if (act === 'fill') { st.x = 0; st.y = 0; setScale(st.fill); }
+      else if (act === 'ok') {
+        const cv = document.createElement('canvas');
+        cv.width = OUT;
+        cv.height = OUT;
+        draw(cv.getContext('2d'), OUT);
+        close(cv.toDataURL('image/png'));
+      }
+    });
+    requestAnimationFrame(() => root.classList.add('open'));
+  });
+}

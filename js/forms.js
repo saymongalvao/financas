@@ -5,7 +5,7 @@ import {
   cardForMethod, invoiceFor, saveCard, deleteCard, lastCharge, knownPeople, catById,
   updateCategory, PALETTE
 } from './store.js';
-import { openSheet, closeSheet, toast, bindMoney, moneyValue, chipsHTML, bindSingleSelect, avatar, imageToIcon, catAvatar } from './ui.js';
+import { openSheet, closeSheet, toast, bindMoney, moneyValue, chipsHTML, bindSingleSelect, avatar, catAvatar, openLogoEditor } from './ui.js';
 import { icon, CATEGORY_ICONS } from './icons.js';
 import { todayISO, fmt, escapeHTML, addMonths, dateBR } from './utils.js';
 
@@ -311,6 +311,7 @@ export function openSubscriptionForm(existing = null) {
         <div class="logo-actions">
           <div class="logo-buttons">
             <label class="btn sm ghost file-btn">Escolher ícone<input type="file" accept="image/*" id="s-logo-file" class="visually-hidden"></label>
+            <button type="button" class="btn sm ghost" data-logo-adjust hidden>Ajustar</button>
             <button type="button" class="btn sm ghost" data-logo-remove hidden>Remover</button>
           </div>
           <small class="meta">Use a logo do serviço (print ou imagem salva). Sem ícone, aparece a inicial.</small>
@@ -389,10 +390,12 @@ export function openSubscriptionForm(existing = null) {
       /* ---- Ícone (logo) ---- */
       const logoPreview = sheet.querySelector('#s-logo-preview');
       const logoRemove = sheet.querySelector('[data-logo-remove]');
+      const logoAdjust = sheet.querySelector('[data-logo-adjust]');
       const nameInput = sheet.querySelector('#s-name');
       const renderLogo = () => {
         logoPreview.innerHTML = avatar(nameInput.value || '?', catById(f.categoryId).color, 'xl', f.logo);
         logoRemove.hidden = !f.logo;
+        logoAdjust.hidden = !f.logo;
       };
       renderLogo();
       nameInput.addEventListener('input', () => { if (!f.logo) renderLogo(); });
@@ -401,13 +404,16 @@ export function openSubscriptionForm(existing = null) {
         const file = logoFile.files?.[0];
         logoFile.value = '';
         if (!file) return;
-        try {
-          f.logo = await imageToIcon(file);
-          renderLogo();
-        } catch (err) {
-          toast(err.message || 'Imagem inválida', 'error');
-        }
+        if (!/^image\//.test(file.type || 'image/')) { toast('Escolha um arquivo de imagem.', 'error'); return; }
+        const icon = await openLogoEditor(file);
+        if (icon) { f.logo = icon; renderLogo(); }
       });
+      logoAdjust.addEventListener('click', async () => {
+        if (!f.logo) return;
+        const icon = await openLogoEditor(f.logo);
+        if (icon) { f.logo = icon; renderLogo(); }
+      });
+      logoPreview.addEventListener('click', () => { if (f.logo) logoAdjust.click(); else logoFile.click(); });
       logoRemove.addEventListener('click', () => { f.logo = null; renderLogo(); });
 
       bindSingleSelect(sheet, '[data-seg="cycle"]', (v) => { f.cycle = v; });

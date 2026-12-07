@@ -1058,8 +1058,8 @@ body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
 /* Logos: sem fundo branco nem contorno — a imagem preenche o recorte arredondado */
 .avatar.logo {
   background-color: transparent;
-  /* Leve zoom: corta cantos/bordas claras que vêm na própria imagem (ex.: ícones salvos da internet) */
-  background-size: 112%;
+  /* O enquadramento é definido no editor de ícone; aqui a imagem aparece exatamente como foi salva */
+  background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   box-shadow: none;
@@ -1067,3 +1067,43 @@ body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
   padding: 0;
 }
 .avatar.logo img { display: none; }
+
+/* ---------- 21. Editor de ícone ---------- */
+.logo-editor { position: fixed; inset: 0; z-index: 80; display: grid; place-items: end center; padding: 0 8px max(var(--safe-bottom), 8px); }
+.le-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .2s; }
+.le-panel {
+  position: relative; width: min(100%, calc(var(--app-w) - 16px));
+  border-radius: 34px; padding: 10px 18px 20px;
+  background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0) 30%), rgba(var(--glass-rgb), calc(.7 + var(--glass-alpha) * .3));
+  transform: translateY(30px); opacity: 0; transition: transform .22s ease, opacity .22s ease;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.logo-editor.open .le-backdrop { opacity: 1; }
+.logo-editor.open .le-panel { transform: none; opacity: 1; }
+.le-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.le-head > :first-child { justify-self: start; }
+.le-head > :last-child { justify-self: end; }
+.le-stage-wrap { display: flex; gap: 14px; align-items: center; }
+.le-stage {
+  position: relative; flex: none;
+  width: min(62vw, 240px); aspect-ratio: 1;
+  border-radius: 30%;
+  overflow: hidden; touch-action: none; cursor: grab;
+  background:
+    repeating-conic-gradient(rgba(255,255,255,.08) 0 25%, transparent 0 50%) 0 0 / 18px 18px;
+  -webkit-user-select: none; user-select: none;
+}
+.le-stage:not([data-bg="transparent"]) { background: var(--le-bg); }
+.le-stage:active { cursor: grabbing; }
+.le-img { position: absolute; left: 50%; top: 50%; max-width: none; pointer-events: none; }
+.le-mask { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); pointer-events: none; }
+.le-side { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: 1; }
+.le-preview { width: 44px; height: 44px; border-radius: 13px; }
+.le-preview.lg { width: 64px; height: 64px; border-radius: 19px; }
+.le-hint { margin: 0; font-size: 12.5px; color: var(--text-3); text-align: center; }
+.le-zoom { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-size: 18px; }
+.le-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.le-row .segmented { flex: 1; max-width: 300px; }
+.le-row.actions { justify-content: flex-start; }
+.logo-preview { cursor: pointer; }
+@media (min-width: 768px) { .logo-editor { place-items: center; } }
