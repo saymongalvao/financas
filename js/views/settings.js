@@ -1,11 +1,11 @@
 /* Ajustes: saldo inicial, tema, categorias, formas de pagamento, backup e armazenamento. */
 import {
   state, updateSettings, addCategory, updateCategory, deleteCategory, categoryUsage,
-  addMethod, deleteMethod, wipeAll, categoriesOf
+  addMethod, deleteMethod, wipeAll, categoriesOf, processSubscriptions
 } from '../store.js';
 import { openCardForm } from '../forms.js';
 import { exportJSON, exportTransactionsCSV, exportSubscriptionsCSV, importFile } from '../backup.js';
-import { bindMoney, moneyValue, toast } from '../ui.js';
+import { bindMoney, moneyValue, toast, applyGlass } from '../ui.js';
 import { escapeHTML } from '../utils.js';
 import { icon } from '../icons.js';
 
@@ -28,6 +28,8 @@ function storageText() {
   const kb = (storageInfo.usage / 1024).toFixed(0);
   return `<span class="pill ${storageInfo.persisted ? 'ok' : 'warn'}">${storageInfo.persisted ? 'Persistente' : 'Não persistente'}</span> <span class="num">${kb} KB</span> em uso neste aparelho`;
 }
+
+const glassLabel = (v) => (v <= 20 ? 'Bem transparente' : v >= 80 ? 'Colorido' : 'Padrão');
 
 function categoryRows(kind) {
   return categoriesOf(kind).map((c) => `
@@ -101,6 +103,12 @@ export function render(view) {
       <div class="segmented">
         ${[['dark', 'Escuro'], ['light', 'Claro'], ['system', 'Sistema']].map(([v, l]) =>
           `<button type="button" class="seg${state.settings.theme === v ? ' active' : ''}" data-theme-opt="${v}">${l}</button>`).join('')}
+      </div>
+      <div class="panel pad glass-control">
+        <div class="metric-row"><span class="label">Vidro</span><span class="meta num" id="glass-val">${glassLabel(state.settings.glass ?? 55)}</span></div>
+        <div class="glass-preview"><div class="glass">Finanças</div></div>
+        <input type="range" class="range" min="0" max="100" step="5" value="${state.settings.glass ?? 55}" data-glass aria-label="Transparência do vidro">
+        <div class="range-labels"><span>Transparente</span><span>Colorido</span></div>
       </div>
     </section>
 
@@ -224,6 +232,13 @@ export function render(view) {
     input.addEventListener('change', () => updateCategory(input.dataset.catColor, { color: input.value }));
   });
 
+  const glassRange = view.querySelector('[data-glass]');
+  glassRange.addEventListener('input', () => {
+    applyGlass(glassRange.value);
+    view.querySelector('#glass-val').textContent = glassLabel(Number(glassRange.value));
+  });
+  glassRange.addEventListener('change', () => updateSettings({ glass: Number(glassRange.value) }));
+
   const fileInput = view.querySelector('[data-import]');
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files?.[0];
@@ -232,6 +247,7 @@ export function render(view) {
     if (/\.json$/i.test(file.name) && !confirm('Importar este backup vai SUBSTITUIR todos os dados atuais. Continuar?')) return;
     try {
       const res = await importFile(file);
+      await processSubscriptions();
       toast(res.kind === 'backup' ? `Backup restaurado (${res.count} registros)` : `${res.count} ${res.kind} importado(s)`, 'success');
     } catch (err) {
       toast(err.message || 'Falha na importação', 'error');

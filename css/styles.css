@@ -794,3 +794,232 @@ a.row { color: var(--text); }
 .others-note { display: flex; align-items: flex-start; gap: 6px; color: var(--text-3); }
 .others-note .ico { flex: none; margin-top: 2px; color: var(--pos); }
 a.others-note { text-decoration: none; }
+
+/* ==========================================================================
+   19. Liquid Glass — visual inspirado no iOS 27 (v3)
+   Vidro com desfoque, borda escurecida e reflexo especular; barras flutuantes;
+   cápsulas; topo que encolhe com efeito de borda ao rolar; controle de transparência.
+   ========================================================================== */
+:root {
+  --bg: #070708;
+  --surface: #111113;
+  --surface-2: #19191c;
+  --surface-3: #242428;
+  --glass-alpha: .42;                 /* ajustado em Ajustes → Aparência → Vidro */
+  --glass-rgb: 30, 30, 34;
+  --glass-blur: 22px;
+  --glass-spec: rgba(255, 255, 255, .20);
+  --glass-line: rgba(255, 255, 255, .07);
+  --glass-edge: rgba(0, 0, 0, .55);
+  --glass-shadow: 0 10px 32px rgba(0, 0, 0, .42);
+  --r-lg: 20px;
+  --r-md: 14px;
+  --bar-gap: max(calc(var(--safe-bottom) - 10px), 12px);
+  --tabbar-h: 64px;
+}
+[data-theme="light"] {
+  --bg: #f2f2f6;
+  --surface: #ffffff;
+  --surface-2: #f0f0f3;
+  --surface-3: #e5e5ea;
+  --glass-rgb: 252, 252, 254;
+  --glass-spec: rgba(255, 255, 255, .95);
+  --glass-line: rgba(0, 0, 0, .06);
+  --glass-edge: rgba(0, 0, 0, .12);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, .12);
+}
+
+/* Material de vidro */
+.glass {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 45%),
+    rgba(var(--glass-rgb), var(--glass-alpha));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-spec),
+    inset 0 0 0 1px var(--glass-line),
+    0 0 0 .5px var(--glass-edge),
+    var(--glass-shadow);
+}
+
+/* Luz ambiente discreta atrás do conteúdo: dá ao vidro algo para refratar */
+.app { background: transparent; }
+.ambient {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60% 40% at 15% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+    radial-gradient(50% 35% at 100% 30%, color-mix(in srgb, #5FB8C9 9%, transparent), transparent 70%),
+    var(--bg);
+}
+body { background: var(--bg); }
+body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
+
+/* Topo: título grande que vira barra de vidro compacta ao rolar */
+.topbar {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: background .25s ease;
+}
+.topbar::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px;
+  background: linear-gradient(180deg, rgba(var(--glass-rgb), calc(var(--glass-alpha) * .9)), transparent);
+  opacity: 0; transition: opacity .25s ease; pointer-events: none;
+}
+.topbar h1 { transition: font-size .22s ease; }
+body.scrolled .topbar {
+  background: rgba(var(--glass-rgb), calc(.62 + var(--glass-alpha) * .4));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  box-shadow: inset 0 -1px 0 var(--glass-line);
+}
+body.scrolled .topbar::after { opacity: 1; }
+body.scrolled .topbar h1 { font-size: 17px; letter-spacing: -0.01em; }
+body.scrolled .topbar-inner { padding-top: 8px; padding-bottom: 10px; }
+body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
+
+/* Barra de abas flutuante + botão de ação separado */
+.view { padding-bottom: calc(var(--tabbar-h) + var(--bar-gap) + 32px); }
+.tabbar {
+  position: fixed;
+  left: 50%;
+  bottom: var(--bar-gap);
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px - var(--safe-left) - var(--safe-right)), calc(var(--app-w) - 24px));
+  display: flex; align-items: center; gap: 10px;
+  height: auto; padding: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.tab-capsule {
+  flex: 1;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  height: var(--tabbar-h);
+  padding: 4px;
+  border-radius: 999px;
+}
+.tab {
+  position: relative;
+  gap: 2px;
+  border-radius: 999px;
+  color: var(--text-2);
+  transition: color .2s, background .25s;
+}
+.tab .tab-ico { width: auto; height: 26px; background: none !important; border-radius: 0; }
+.tab-label { font-size: 10px; font-weight: 600; }
+.tab.active {
+  color: var(--accent);
+  background: rgba(255, 255, 255, .10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 0 0 1px rgba(255, 255, 255, .04);
+}
+[data-theme="light"] .tab.active { background: rgba(0, 0, 0, .05); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .03); }
+.tab:active { transform: scale(.96); }
+.tab-add {
+  flex: none;
+  width: var(--tabbar-h); height: var(--tabbar-h);
+  border-radius: 50%;
+  color: #fff;
+  transform: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 55%),
+    color-mix(in srgb, var(--accent) 86%, transparent);
+}
+.tab-add:hover { background:
+    linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 55%),
+    var(--accent-strong); }
+.tab-add:active { transform: scale(.92); }
+.tab-add .ico { width: 26px; height: 26px; stroke-width: 2.3; }
+
+/* Painéis: cantos maiores e brilho sutil na borda superior */
+.panel, .notice, .stat { border-radius: var(--r-lg); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035); }
+[data-theme="light"] .panel, [data-theme="light"] .notice { box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+
+/* Controles em cápsula */
+.btn { border-radius: 999px; }
+.btn.primary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%), var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.btn.danger { border-radius: 999px; }
+.icon-btn, .period-btn, .search-field { border-radius: 999px; }
+.period-btn { width: 36px; height: 36px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05); }
+.chip, .person, .pill { border-radius: 999px; }
+.pill { padding: 2px 9px; }
+.segmented { border-radius: 999px; padding: 4px; }
+.segmented .seg { border-radius: 999px; }
+.segmented .seg.active { background: var(--surface-3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 1px 3px rgba(0, 0, 0, .3); }
+[data-theme="light"] .segmented .seg.active { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.input { border-radius: var(--r-md); }
+.toggle-row, .split-box { border-radius: var(--r-lg); }
+.avatar { border-radius: 12px; }
+
+/* Folha (formulários) flutuante de vidro */
+.sheet {
+  left: 50%;
+  bottom: calc(var(--kb) + max(var(--safe-bottom), 8px));
+  width: min(calc(100% - 16px), calc(var(--app-w) - 16px));
+  max-height: calc(var(--vvh) - var(--safe-top) - var(--safe-bottom) - 20px);
+  border-radius: 34px;
+  border: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 30%),
+    rgba(var(--glass-rgb), calc(.62 + var(--glass-alpha) * .45));
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  backdrop-filter: blur(30px) saturate(190%);
+  box-shadow: inset 0 1px 0 var(--glass-spec), inset 0 0 0 1px var(--glass-line), 0 0 0 .5px var(--glass-edge), 0 20px 60px rgba(0, 0, 0, .5);
+  transform: translate(-50%, calc(100% + 40px));
+}
+.sheet-root.open .sheet { transform: translate(-50%, 0); }
+.sheet-backdrop { background: rgba(0, 0, 0, .45); }
+.sheet .input, .sheet .chip, .sheet .stepper, .sheet .toggle-row, .sheet .split-box { background: rgba(255, 255, 255, .06); }
+[data-theme="light"] .sheet .input, [data-theme="light"] .sheet .chip, [data-theme="light"] .sheet .stepper,
+[data-theme="light"] .sheet .toggle-row, [data-theme="light"] .sheet .split-box { background: rgba(0, 0, 0, .04); }
+.sheet-body { padding-bottom: var(--s-6); }
+
+/* Avisos rápidos em vidro */
+.toast {
+  border-radius: 999px;
+  bottom: calc(var(--tabbar-h) + var(--bar-gap) + 14px);
+  background: rgba(var(--glass-rgb), calc(.5 + var(--glass-alpha) * .5));
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  backdrop-filter: blur(20px) saturate(190%);
+  box-shadow: inset 0 1px 0 var(--glass-spec), 0 0 0 .5px var(--glass-edge), 0 10px 30px rgba(0, 0, 0, .35);
+}
+.toast.success { box-shadow: inset 0 1px 0 var(--glass-spec), inset 0 0 0 1.5px color-mix(in srgb, var(--pos) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .35); }
+.toast.error { box-shadow: inset 0 1px 0 var(--glass-spec), inset 0 0 0 1.5px color-mix(in srgb, var(--neg) 55%, transparent), 0 10px 30px rgba(0, 0, 0, .35); }
+
+/* Controle de transparência do vidro (Ajustes) */
+.glass-control { display: flex; flex-direction: column; gap: var(--s-3); }
+.glass-preview { position: relative; height: 74px; border-radius: var(--r-lg); overflow: hidden;
+  background: linear-gradient(135deg, var(--accent), #5FB8C9 55%, #E8A35C); }
+.glass-preview .glass { position: absolute; inset: 14px 18% 14px 18%; border-radius: 999px; display: grid; place-items: center; font-weight: 650; color: var(--text); }
+.range { width: 100%; accent-color: var(--accent); height: 28px; }
+.range-labels { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-3); }
+
+/* Telas largas */
+@media (min-width: 560px) {
+  .tabbar { bottom: 18px; width: calc(var(--app-w) - 40px); border: 0; box-shadow: none; background: none; }
+  .view { padding-bottom: calc(var(--tabbar-h) + 60px); }
+  .toast { bottom: calc(var(--tabbar-h) + 34px); }
+}
+@media (min-width: 768px) {
+  .sheet { bottom: auto; top: 50%; width: min(calc(100% - 32px), 460px); transform: translate(-50%, -46%) scale(.98); }
+  .sheet-root.open .sheet { transform: translate(-50%, -50%); }
+}
+
+/* Acessibilidade: reduzir transparência / aumentar contraste */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-alpha: .96 !important; }
+  .glass, .sheet, .toast, body.scrolled .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .ambient { background: var(--bg); }
+}
+@media (prefers-contrast: more) {
+  :root { --glass-line: rgba(255, 255, 255, .25); --line: rgba(255, 255, 255, .2); }
+  [data-theme="light"] { --glass-line: rgba(0, 0, 0, .3); --line: rgba(0, 0, 0, .25); }
+  .tab { color: var(--text); }
+}
+
+/* Legendas quebram em até 2 linhas em vez de cortar com reticências */
+.row-sub { white-space: normal; flex-wrap: wrap; overflow: visible; text-overflow: clip; row-gap: 2px; }
+.row-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

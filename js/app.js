@@ -2,7 +2,7 @@
 import { load, onChange, state, processSubscriptions } from './store.js';
 import { escapeHTML } from './utils.js';
 import { icon } from './icons.js';
-import { initSheet, toast } from './ui.js';
+import { initSheet, toast, applyGlass } from './ui.js';
 import { openTransactionForm, openSubscriptionForm } from './forms.js';
 import * as dashboard from './views/dashboard.js';
 import * as transactions from './views/transactions.js';
@@ -51,8 +51,15 @@ function renderRoute({ resetScroll = false } = {}) {
   route.view.render(viewEl);
   if (resetScroll || name !== currentRoute) window.scrollTo(0, 0);
   else window.scrollTo(0, scrollY);
+  onScroll();
   currentRoute = name;
 }
+
+/* ---------- Vidro (transparência ajustável, como no iOS 27) ---------- */
+
+/* Topo compacto ao rolar */
+const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY > 10);
+window.addEventListener('scroll', onScroll, { passive: true });
 
 /* ---------- Tema ---------- */
 const media = window.matchMedia('(prefers-color-scheme: light)');
@@ -60,7 +67,8 @@ function applyTheme() {
   const pref = state.settings.theme || 'dark';
   const theme = pref === 'system' ? (media.matches ? 'light' : 'dark') : pref;
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'light' ? '#f6f6f4' : '#09090b');
+  applyGlass(state.settings.glass);
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'light' ? '#f2f2f6' : '#070708');
 }
 media.addEventListener?.('change', applyTheme);
 

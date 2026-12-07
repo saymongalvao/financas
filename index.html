@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#09090b">
+  <meta name="theme-color" content="#070708">
   <meta name="color-scheme" content="dark light">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -19,6 +19,7 @@
 </head>
 <body>
   <div class="app" id="app">
+    <div class="ambient" aria-hidden="true"></div>
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-titles">
@@ -32,15 +33,13 @@
     <main id="view" class="view" tabindex="-1"></main>
 
     <nav class="tabbar" aria-label="Navegação principal">
-      <div class="tabbar-inner">
+      <div class="tab-capsule glass">
         <a href="#/inicio" class="tab" data-route="inicio"><span class="tab-ico" data-icon="home"></span><span class="tab-label">Início</span></a>
         <a href="#/gastos" class="tab" data-route="gastos"><span class="tab-ico" data-icon="list"></span><span class="tab-label">Gastos</span></a>
-        <div class="tab-add-slot">
-          <button type="button" class="tab-add" id="btn-add" aria-label="Adicionar"><span data-icon="plus"></span></button>
-        </div>
         <a href="#/assinaturas" class="tab" data-route="assinaturas"><span class="tab-ico" data-icon="repeat"></span><span class="tab-label">Assinaturas</span></a>
         <a href="#/ajustes" class="tab" data-route="ajustes"><span class="tab-ico" data-icon="settings"></span><span class="tab-label">Ajustes</span></a>
       </div>
+      <button type="button" class="tab-add glass" id="btn-add" aria-label="Adicionar"><span data-icon="plus"></span></button>
     </nav>
   </div>
 

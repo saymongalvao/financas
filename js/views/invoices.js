@@ -24,7 +24,7 @@ function statusInfo(inv, today) {
 function itemRow(t) {
   const c = catById(t.categoryId);
   const title = t.description || c.name;
-  const meta = [dateBR(t.date).slice(0, 5), c.name !== title ? c.name : '', t.installment ? `${t.installment.n}/${t.installment.total}` : '', t.subscriptionId ? 'Assinatura' : '']
+  const meta = [dateBR(t.date).slice(0, 5), c.name !== title ? c.name : '', t.installment ? `${t.installment.n}/${t.installment.total}` : '', t.subscriptionId && c.name !== 'Assinaturas' ? 'Assinatura' : '']
     .filter(Boolean).join(' · ');
   return `<li class="row tappable" data-tx="${escapeHTML(t.id)}">
     ${avatar(t.subscriptionId ? title : c.name, c.color, '', subLogo(t.subscriptionId))}

@@ -154,7 +154,7 @@ function subscriptionsBlock() {
           const ppl = pend.reduce((a, x) => a + x.pending.length, 0);
           return `<a class="row tappable receivable" href="#/pessoas">
             <span class="tile pos-tile">${icon('users', 18)}</span>
-            <span class="row-main"><span class="row-title">A receber</span><span class="row-sub">${ppl} pessoa${ppl === 1 ? '' : 's'} ainda não ${ppl === 1 ? 'pagou' : 'pagaram'} a parte</span></span>
+            <span class="row-main"><span class="row-title">A receber</span><span class="row-sub">${ppl} pagamento${ppl === 1 ? '' : 's'} pendente${ppl === 1 ? '' : 's'}</span></span>
             <span class="num amount pos">${fmt(amt)}</span>${icon('chevronRight', 18)}
           </a>`;
         })()}
@@ -164,7 +164,7 @@ function subscriptionsBlock() {
             const tone = days < 0 ? 'danger' : days <= 3 ? 'warn' : days <= 7 ? 'soon' : '';
             return `<li class="row tappable" data-sub="${escapeHTML(s.id)}">
               ${avatar(s.name, catById(s.categoryId).color, '', s.logo)}
-              <div class="row-main"><span class="row-title">${escapeHTML(s.name)}</span><span class="row-sub num">${dateBR(s.nextDate)}${s.split?.length ? ` · sua parte de ${fmt(s.amount)}` : ''}</span></div>
+              <div class="row-main"><span class="row-title">${escapeHTML(s.name)}</span><span class="row-sub num">${dateBR(s.nextDate)}${s.split?.length ? ' · dividida' : ''}</span></div>
               <div class="row-end"><span class="num amount">${fmt(s.split?.length ? myShare(s) : s.amount)}</span><span class="pill ${tone}">${relativeDue(days)}</span></div>
             </li>`;
           }).join('')}

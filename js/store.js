@@ -41,7 +41,7 @@ function migrateColors(categories) {
   return { next, changed };
 }
 
-const DEFAULT_SETTINGS = { initialBalance: 0, theme: 'dark', lastBackup: null };
+const DEFAULT_SETTINGS = { initialBalance: 0, theme: 'dark', glass: 55, lastBackup: null };
 
 /** Cartão padrão: compras com a forma de pagamento "Cartão de crédito" entram na fatura. */
 export const DEFAULT_CARDS = [{ id: 'card-nubank', name: 'Nubank', method: 'Cartão de crédito', closingDay: 18, dueDay: 25 }];

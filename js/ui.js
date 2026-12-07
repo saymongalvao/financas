@@ -5,6 +5,22 @@ import { icon } from './icons.js';
 const root = () => document.getElementById('sheet-root');
 const sheetEl = () => root().querySelector('.sheet');
 let onCloseCb = null;
+let sheetToken = 0;
+let lockedScrollY = 0;
+
+/* No iOS, overflow:hidden no body não impede a rolagem do fundo; fixamos a página no lugar. */
+function lockScroll() {
+  if (document.body.classList.contains('sheet-open')) return;
+  lockedScrollY = window.scrollY;
+  document.body.style.top = `-${lockedScrollY}px`;
+  document.body.classList.add('sheet-open');
+}
+function unlockScroll() {
+  if (!document.body.classList.contains('sheet-open')) return;
+  document.body.classList.remove('sheet-open');
+  document.body.style.top = '';
+  window.scrollTo(0, lockedScrollY);
+}
 
 export function openSheet(html, { onMount, onClose } = {}) {
   const r = root();
@@ -13,8 +29,9 @@ export function openSheet(html, { onMount, onClose } = {}) {
   const sheet = old.cloneNode(false);
   old.replaceWith(sheet);
   sheet.innerHTML = html;
+  sheetToken++;
   r.hidden = false;
-  document.body.classList.add('sheet-open');
+  lockScroll();
   onCloseCb = onClose || null;
   // Força o reflow para a animação de entrada.
   void sheet.offsetHeight;
@@ -28,9 +45,14 @@ export function closeSheet() {
   if (r.hidden) return;
   if (document.activeElement && r.contains(document.activeElement)) document.activeElement.blur();
   r.classList.remove('open');
-  document.body.classList.remove('sheet-open');
-  const done = () => { r.hidden = true; sheetEl().innerHTML = ''; };
-  setTimeout(done, 220);
+  unlockScroll();
+  // Só esconde se nenhuma outra folha foi aberta durante a animação de saída.
+  const token = sheetToken;
+  setTimeout(() => {
+    if (token !== sheetToken || r.classList.contains('open')) return;
+    r.hidden = true;
+    sheetEl().innerHTML = '';
+  }, 240);
   if (onCloseCb) { const cb = onCloseCb; onCloseCb = null; cb(); }
 }
 
@@ -178,4 +200,10 @@ export function imageToIcon(file, size = 160) {
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não foi possível ler essa imagem.')); };
     img.src = url;
   });
+}
+
+/** Transparência do vidro: 0 = bem transparente, 100 = colorido/sólido (como o controle do iOS 27). */
+export function applyGlass(value) {
+  const v = Math.max(0, Math.min(100, Number.isFinite(Number(value)) ? Number(value) : 55));
+  document.documentElement.style.setProperty('--glass-alpha', (0.12 + (v / 100) * 0.68).toFixed(3));
 }

@@ -1,10 +1,10 @@
 /* Lista de lançamentos com filtros por período, tipo, categoria, forma de pagamento e busca. */
-import { state, catById, subLogo, cashEffect, myPart, othersPart, cardForMethod, invoiceFor } from '../store.js';
+import { state, catById, subLogo, cashEffect, myPart, othersPart, undoShare, cardForMethod, invoiceFor } from '../store.js';
 import {
   fmt, escapeHTML, todayISO, addMonths, dateBR, currentMonthKey, shiftMonthKey, monthLabel, monthKey, dayLabel, normalize
 } from '../utils.js';
 import { openTransactionForm } from '../forms.js';
-import { emptyState, avatar } from '../ui.js';
+import { emptyState, avatar, toast } from '../ui.js';
 import { icon } from '../icons.js';
 
 const filters = {
@@ -38,7 +38,7 @@ function filtered() {
   return state.transactions.filter((t) =>
     !t.boxId
     && inPeriod(t.date)
-    && (filters.type === 'all' || t.type === filters.type)
+    && (filters.type === 'all' || (t.type === filters.type && !(filters.type === 'income' && t.reimbursement)))
     && (filters.categoryId === 'all' || t.categoryId === filters.categoryId)
     && (filters.method === 'all' || t.method === filters.method)
     && (!q || normalize(t.description).includes(q) || normalize(catById(t.categoryId).name).includes(q))
@@ -171,11 +171,20 @@ export function render(view) {
 
   const rerender = () => render(view);
 
-  view.onclick = (e) => {
+  view.onclick = async (e) => {
     const tx = e.target.closest('[data-tx]');
     if (tx) {
       const t = state.transactions.find((x) => x.id === tx.dataset.tx);
-      if (t) openTransactionForm(t);
+      if (!t) return;
+      // Reembolso não se edita como lançamento comum: só dá para desfazer o recebimento.
+      if (t.reimbursement) {
+        if (confirm(`Desfazer o recebimento de ${t.reimbursement.name || 'outra pessoa'} (${fmt(t.amount)})? A parte volta para "a receber".`)) {
+          await undoShare(t.reimbursement.chargeId, t.reimbursement.personId);
+          toast('Recebimento desfeito');
+        }
+        return;
+      }
+      openTransactionForm(t);
       return;
     }
     const period = e.target.closest('[data-period]');
