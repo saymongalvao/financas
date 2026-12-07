@@ -1,7 +1,7 @@
 /* Service Worker — guarda o app no aparelho para funcionar 100% offline.
    Não é preciso mudar CACHE_VERSION a cada alteração: o app busca a versão nova sozinho.
    Mude só se adicionar/remover arquivos da lista ASSETS. */
-const CACHE_VERSION = 'financas-v2.5.0';
+const CACHE_VERSION = 'financas-v2.6.0';
 
 const ASSETS = [
   './',
@@ -22,6 +22,7 @@ const ASSETS = [
   './js/views/settings.js',
   './js/views/invoices.js',
   './js/views/installments.js',
+  './js/views/people.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

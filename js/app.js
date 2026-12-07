@@ -10,6 +10,7 @@ import * as subscriptions from './views/subscriptions.js';
 import * as settings from './views/settings.js';
 import * as invoices from './views/invoices.js';
 import * as installments from './views/installments.js';
+import * as people from './views/people.js';
 
 const LONG_DATE = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 const ROUTES = {
@@ -18,7 +19,8 @@ const ROUTES = {
   assinaturas: { title: 'Assinaturas', eyebrow: () => { const n = state.subscriptions.filter((s) => s.active).length; return `${n} ativa${n === 1 ? "" : "s"}`; }, view: subscriptions },
   ajustes: { title: 'Ajustes', eyebrow: () => 'Dados, categorias e backup', view: settings },
   cartao: { title: 'Faturas', parent: 'inicio', view: invoices },
-  parcelamentos: { title: 'Parcelamentos', parent: 'inicio', view: installments }
+  parcelamentos: { title: 'Parcelamentos', parent: 'inicio', view: installments },
+  pessoas: { title: 'Pessoas', parent: 'assinaturas', view: people }
 };
 const eyebrowEl = document.getElementById('eyebrow');
 
@@ -95,7 +97,7 @@ async function init() {
 
   document.getElementById('btn-add').addEventListener('click', () => {
     const r = routeFromHash();
-    if (r === 'assinaturas') openSubscriptionForm();
+    if (r === 'assinaturas' || r === 'pessoas') openSubscriptionForm();
     else openTransactionForm();
   });
 

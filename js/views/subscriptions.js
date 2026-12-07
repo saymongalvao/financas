@@ -1,7 +1,7 @@
 /* Assinaturas: resumo de custos e lista ordenada pela próxima cobrança, com destaque de urgência. */
 import {
   state, catById, subscriptionsMonthlyEquivalent, subscriptionsYearlyTotal, subscriptionsChargedInMonth, paySubscription,
-  myShare, subLogo, pendingShares, receiveShare, undoShare, cardForMethod, invoiceFor
+  myShare, subLogo, pendingShares, peopleSummary, receiveShare, undoShare, cardForMethod, invoiceFor
 } from '../store.js';
 import { fmt, escapeHTML, todayISO, daysBetween, relativeDue, dateBR, currentMonthKey, monthShort } from '../utils.js';
 import { openSubscriptionForm } from '../forms.js';
@@ -31,14 +31,26 @@ function row(s, today) {
     </li>`;
 }
 
+function peopleLink() {
+  const people = peopleSummary();
+  if (!people.length) return '';
+  const total = people.reduce((a, p) => a + p.pendingTotal, 0);
+  const owing = people.filter((p) => p.pendingTotal > 0);
+  return `<a class="notice people-link" href="#/pessoas">
+    <span class="tile pos-tile">${icon('users', 18)}</span>
+    <span class="notice-copy"><strong>Pessoas</strong><small>${owing.length
+      ? `${owing.map((p) => escapeHTML(p.name.split(' ')[0])).slice(0, 3).join(', ')}${owing.length > 3 ? ` e mais ${owing.length - 3}` : ''} · ${fmt(total)} a receber`
+      : `${people.length} pessoa${people.length === 1 ? '' : 's'} · todo mundo em dia`}</small></span>
+    ${icon('chevronRight', 18)}
+  </a>`;
+}
+
 function sharesBlock() {
   const list = pendingShares();
   if (!list.length) return '';
-  const total = list.reduce((a, x) => a + x.pendingAmount, 0);
-  const people = list.reduce((a, x) => a + x.pending.length, 0);
   return `
     <section class="section">
-      <header class="section-head"><h2>A receber</h2><span class="section-meta num">${fmt(total)} · ${people} pagamento${people === 1 ? '' : 's'}</span></header>
+      <header class="section-head"><h2>A receber</h2><a href="#/pessoas" class="section-link">Por pessoa${icon('chevronRight', 16)}</a></header>
       <ul class="panel rows">
         ${list.map(({ charge, people: ps, pending, pendingAmount, mine }) => {
           const c = catById(charge.categoryId);
@@ -49,7 +61,7 @@ function sharesBlock() {
               ${avatar(charge.description, c.color, '', subLogo(charge.subscriptionId))}
               <div class="row-main">
                 <span class="row-title">${escapeHTML(charge.description)}</span>
-                <span class="row-sub num">Faltam ${pending.length} de ${ps.length} · sua parte ${fmt(mine)}</span>
+                <span class="row-sub num">Faltam ${pending.length} de ${ps.length} · você ${fmt(mine)}</span>
                 <span class="row-sub num">${when === dateBR(charge.date).slice(0, 5) ? `Cobrada em ${when}` : `Na ${when}`}</span>
               </div>
               <div class="row-end"><span class="num amount pos">${fmt(pendingAmount)}</span><span class="meta">a receber</span></div>
@@ -96,6 +108,7 @@ export function render(view) {
       <div class="metric"><span class="label">Próximos 7 dias</span><strong class="num">${fmt(dueSoon.reduce((a, s) => a + s.amount, 0))}</strong></div>
     </section>
 
+    ${peopleLink()}
     ${sharesBlock()}
 
     ${active.length ? `

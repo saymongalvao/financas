@@ -512,6 +512,49 @@ export function pendingShares() {
     });
 }
 
+/**
+ * Resumo por pessoa (agrupado pelo nome): assinaturas em que ela está, quanto paga por ciclo
+ * e tudo o que ainda deve, acumulando cobranças e meses em aberto.
+ */
+export function peopleSummary() {
+  const map = new Map();
+  const get = (name) => {
+    const key = normalize(name);
+    if (!map.has(key)) map.set(key, { key, name: name.trim(), subs: [], monthly: 0, pending: [], pendingTotal: 0, receivedTotal: 0 });
+    return map.get(key);
+  };
+  for (const sub of state.subscriptions) {
+    if (!sub.active) continue;
+    for (const p of sub.split || []) {
+      const entry = get(p.name);
+      entry.subs.push({ sub, amount: p.amount });
+      entry.monthly += sub.cycle === 'yearly' ? Math.round(p.amount / 12) : p.amount;
+    }
+  }
+  for (const t of state.transactions) {
+    for (const p of t.split?.people || []) {
+      const entry = get(p.name);
+      if (p.receivedAt) entry.receivedTotal += p.amount;
+      else {
+        entry.pending.push({ charge: t, person: p });
+        entry.pendingTotal += p.amount;
+      }
+    }
+  }
+  return [...map.values()]
+    .map((e) => ({ ...e, pending: e.pending.sort((a, b) => a.charge.date.localeCompare(b.charge.date)) }))
+    .filter((e) => e.subs.length || e.pending.length)
+    .sort((a, b) => b.pendingTotal - a.pendingTotal || a.name.localeCompare(b.name));
+}
+
+/** Marca como recebidas todas as partes pendentes de uma pessoa. */
+export async function receiveAllFrom(key, opts) {
+  const entry = peopleSummary().find((e) => e.key === key);
+  if (!entry) return 0;
+  for (const { charge, person } of entry.pending) await receiveShare(charge.id, person.id, opts);
+  return entry.pending.length;
+}
+
 /** Nomes já usados em divisões, para sugerir ao digitar. */
 export function knownPeople() {
   const names = new Set();

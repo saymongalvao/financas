@@ -148,7 +148,7 @@ function subscriptionsBlock() {
           if (!pend.length) return '';
           const amt = pend.reduce((a, x) => a + x.pendingAmount, 0);
           const ppl = pend.reduce((a, x) => a + x.pending.length, 0);
-          return `<a class="row tappable receivable" href="#/assinaturas">
+          return `<a class="row tappable receivable" href="#/pessoas">
             <span class="tile pos-tile">${icon('users', 18)}</span>
             <span class="row-main"><span class="row-title">A receber</span><span class="row-sub">${ppl} pessoa${ppl === 1 ? '' : 's'} ainda não ${ppl === 1 ? 'pagou' : 'pagaram'} a parte</span></span>
             <span class="num amount pos">${fmt(amt)}</span>${icon('chevronRight', 18)}
