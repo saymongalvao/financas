@@ -35,8 +35,8 @@ function pickMethodFor(type, preferred) {
   return list.includes('Pix') ? 'Pix' : list[0] || '';
 }
 const COPY = {
-  expense: { newTitle: 'Nova despesa', editTitle: 'Editar despesa', desc: 'Descrição (ex.: Mercado, Uber)', method: 'Forma de pagamento', save: 'Salvar despesa' },
-  income: { newTitle: 'Nova receita', editTitle: 'Editar receita', desc: 'Descrição (ex.: Salário, Freela, Pix do João)', method: 'Recebido via', save: 'Salvar receita' }
+  expense: { newTitle: 'Nova despesa', editTitle: 'Editar despesa', desc: 'Descrição', method: 'Forma de pagamento', save: 'Salvar despesa' },
+  income: { newTitle: 'Nova receita', editTitle: 'Editar receita', desc: 'Descrição', method: 'Recebido via', save: 'Salvar receita' }
 };
 export function openTransactionForm(existing = null) {
   const last = readLast();
