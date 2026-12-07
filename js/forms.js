@@ -26,6 +26,18 @@ const pickDefaultMethod = (preferred) => (preferred && state.methods.includes(pr
 const newCategoryChip = '<button type="button" class="chip chip-add" data-new-cat>+ Nova</button>';
 
 /* ======================= LANÇAMENTOS ======================= */
+
+/** Formas de pagamento que fazem sentido para o tipo: receita não entra por cartão de crédito. */
+const methodsFor = (type) => (type === 'income' ? state.methods.filter((m) => !cardForMethod(m) && !/cart[aã]o/i.test(m)) : state.methods);
+function pickMethodFor(type, preferred) {
+  const list = methodsFor(type);
+  if (preferred && list.includes(preferred)) return preferred;
+  return list.includes('Pix') ? 'Pix' : list[0] || '';
+}
+const COPY = {
+  expense: { newTitle: 'Nova despesa', editTitle: 'Editar despesa', desc: 'Descrição (ex.: Mercado, Uber)', method: 'Forma de pagamento', save: 'Salvar despesa' },
+  income: { newTitle: 'Nova receita', editTitle: 'Editar receita', desc: 'Descrição (ex.: Salário, Freela, Pix do João)', method: 'Recebido via', save: 'Salvar receita' }
+};
 export function openTransactionForm(existing = null) {
   const last = readLast();
   const isEdit = Boolean(existing);
@@ -38,13 +50,13 @@ export function openTransactionForm(existing = null) {
     amountMode: 'total'
   };
   f.categoryId = isEdit ? f.categoryId : pickDefaultCategory(f.type, last[f.type]?.categoryId);
-  f.method = isEdit ? f.method : pickDefaultMethod(last[f.type]?.method);
+  f.method = isEdit ? f.method : pickMethodFor(f.type, last[f.type]?.method);
 
   const inst = existing?.installment;
   const html = `
     <div class="sheet-header">
       <button type="button" class="link" data-close>Cancelar</button>
-      <strong>${isEdit ? 'Editar lançamento' : 'Novo lançamento'}</strong>
+      <strong id="f-title">${isEdit ? COPY[f.type].editTitle : COPY[f.type].newTitle}</strong>
       <button type="button" class="link strong" data-save>Salvar</button>
     </div>
     <form class="sheet-body form" novalidate>
@@ -56,15 +68,15 @@ export function openTransactionForm(existing = null) {
       <input id="f-amount" class="amount-input ${f.type}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Valor">
       ${inst ? `<p class="hint center">Parcela ${inst.n}/${inst.total} · total da compra ${fmt(inst.totalAmount || 0)}</p>` : ''}
 
-      <input id="f-desc" class="input" type="text" placeholder="Descrição (opcional)" autocomplete="off" enterkeyhint="done" maxlength="80" value="${escapeHTML(existing?.description || '')}">
+      <input id="f-desc" class="input" type="text" placeholder="${COPY[f.type].desc}" autocomplete="off" enterkeyhint="done" maxlength="80" value="${escapeHTML(existing?.description || '')}">
 
       <div class="field-label">Categoria</div>
       <div class="chips" id="f-cats"></div>
 
-      <div class="field-label">Forma de pagamento</div>
-      <div class="chips" id="f-methods">${chipsHTML(state.methods, f.method, { name: 'method' })}</div>
+      <div class="field-label" id="f-method-label">${COPY[f.type].method}</div>
+      <div class="chips" id="f-methods"></div>
 
-      <div class="grid-2">
+      <div class="grid-2" id="f-date-row">
         <label class="field">
           <span class="field-label" id="f-date-label">Data</span>
           <input id="f-date" class="input" type="date" value="${existing?.date || todayISO()}" required>
@@ -97,10 +109,10 @@ export function openTransactionForm(existing = null) {
       </div>
       <p class="hint pre" id="f-inst-hint"></p>
 
-      <button type="submit" class="btn primary block">Salvar</button>
+      <button type="submit" class="btn primary block" id="f-submit">${COPY[f.type].save}</button>
       ${isEdit ? (inst
         ? `<div class="grid-2"><button type="button" class="btn danger" data-del="one">Excluir parcela</button><button type="button" class="btn danger" data-del="all">Excluir todas</button></div>`
-        : '<button type="button" class="btn danger block" data-del="one">Excluir lançamento</button>') : ''}
+        : `<button type="button" class="btn danger block" data-del="one">Excluir ${f.type === 'income' ? 'receita' : 'despesa'}</button>`) : ''}
     </form>`;
 
   openSheet(html, {
@@ -127,8 +139,12 @@ export function openTransactionForm(existing = null) {
         const card = f.type === 'expense' ? cardForMethod(f.method) : null;
         const lines = [];
         f.startAt = Math.min(f.startAt, n);
-        instMore.hidden = isEdit || n <= 1;
-        dateLabel.textContent = n > 1 && !isEdit ? 'Data da compra' : 'Data';
+        instMore.hidden = isEdit || n <= 1 || f.type === 'income';
+        dateLabel.textContent = f.type === 'income' ? 'Data do recebimento' : n > 1 && !isEdit ? 'Data da compra' : 'Data';
+        if (f.type === 'income') {
+          instHint.textContent = date > todayISO() ? `Receita agendada: entra no saldo em ${dateBR(date)}.` : '';
+          return;
+        }
         curOut.textContent = `${f.startAt}ª de ${n}`;
         if (n > 1 && !isEdit) {
           const full = f.amountMode === 'each' ? value * n : value;
@@ -150,16 +166,37 @@ export function openTransactionForm(existing = null) {
       };
       renderCats();
 
+      const methodsBox = sheet.querySelector('#f-methods');
+      const renderMethods = () => {
+        if (!methodsFor(f.type).includes(f.method) && !isEdit) f.method = pickMethodFor(f.type, last[f.type]?.method);
+        const list = methodsFor(f.type);
+        // Na edição, mantém a forma original mesmo que não esteja mais na lista.
+        const shown = f.method && !list.includes(f.method) ? [...list, f.method] : list;
+        methodsBox.innerHTML = chipsHTML(shown, f.method, { name: 'method' });
+      };
+      const applyType = () => {
+        const c = COPY[f.type];
+        const income = f.type === 'income';
+        sheet.querySelector('#f-title').textContent = isEdit ? c.editTitle : c.newTitle;
+        sheet.querySelector('#f-desc').placeholder = c.desc;
+        sheet.querySelector('#f-method-label').textContent = c.method;
+        const submitBtn = sheet.querySelector('#f-submit');
+        submitBtn.textContent = c.save;
+        submitBtn.classList.toggle('income-btn', income);
+        amount.classList.toggle('income', income);
+        amount.classList.toggle('expense', !income);
+        if (income) { f.installments = 1; f.startAt = 1; }
+        instWrap.hidden = isEdit || income;
+        sheet.querySelector('#f-date-row').classList.toggle('single', instWrap.hidden);
+        instOut.textContent = `${f.installments}x`;
+        renderMethods();
+        renderCats();
+        renderInstHint();
+      };
       bindSingleSelect(sheet, '[data-seg="type"]', (value) => {
         f.type = value;
         f.categoryId = pickDefaultCategory(value, last[value]?.categoryId);
-        amount.classList.toggle('income', value === 'income');
-        amount.classList.toggle('expense', value === 'expense');
-        if (!isEdit) instWrap.hidden = value === 'income';
-        if (value === 'income') f.installments = 1;
-        instOut.textContent = `${f.installments}x`;
-        renderCats();
-        renderInstHint();
+        applyType();
       });
       bindSingleSelect(sheet, '[data-chip="cat"]', (value) => { f.categoryId = value; });
       bindSingleSelect(sheet, '[data-chip="method"]', (value) => { f.method = value; renderInstHint(); });
@@ -218,12 +255,12 @@ export function openTransactionForm(existing = null) {
         try {
           if (isEdit) {
             await updateTransaction(existing.id, data);
-            toast('Lançamento atualizado');
+            toast(f.type === 'income' ? 'Receita atualizada' : 'Despesa atualizada');
           } else {
             await addTransaction({ ...data, installments: f.installments, startAt: f.startAt, amountMode: f.amountMode });
             writeLast(f.type, f.categoryId, f.method);
             const launched = f.installments - f.startAt + 1;
-            toast(f.installments > 1 ? `${launched} parcela${launched === 1 ? '' : 's'} lançada${launched === 1 ? '' : 's'}` : 'Lançamento salvo', 'success');
+            toast(f.installments > 1 ? `${launched} parcela${launched === 1 ? '' : 's'} lançada${launched === 1 ? '' : 's'}` : f.type === 'income' ? 'Receita salva' : 'Despesa salva', 'success');
           }
           closeSheet();
         } catch (err) {
@@ -232,7 +269,7 @@ export function openTransactionForm(existing = null) {
       };
       sheet.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
 
-      renderInstHint();
+      applyType();
       // O foco síncrono dentro do toque permite que o iOS abra o teclado numérico imediatamente.
       if (!isEdit) amount.focus();
     }

@@ -1023,3 +1023,12 @@ body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
 /* Legendas quebram em até 2 linhas em vez de cortar com reticências */
 .row-sub { white-space: normal; flex-wrap: wrap; overflow: visible; text-overflow: clip; row-gap: 2px; }
 .row-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* O atributo hidden sempre esconde, mesmo em elementos com display próprio (ex.: .field) */
+[hidden] { display: none !important; }
+.grid-2.single { grid-template-columns: 1fr; }
+.btn.primary.income-btn {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%), var(--pos);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 14px color-mix(in srgb, var(--pos) 28%, transparent);
+  color: #05140d;
+}
