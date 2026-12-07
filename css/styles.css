@@ -1054,3 +1054,16 @@ body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
 .color-dot.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c); }
 .color-dot.custom { background: conic-gradient(#E57A86, #E8A35C, #D9B44A, #8FBF6A, #5FB8C9, #7C8CF0, #A78BFA, #E57A86); cursor: pointer; }
 .color-dot.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+
+/* Logos: sem fundo branco nem contorno — a imagem preenche o recorte arredondado */
+.avatar.logo {
+  background-color: transparent;
+  /* Leve zoom: corta cantos/bordas claras que vêm na própria imagem (ex.: ícones salvos da internet) */
+  background-size: 112%;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+}
+.avatar.logo img { display: none; }

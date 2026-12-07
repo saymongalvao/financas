@@ -174,7 +174,8 @@ export function catAvatar(cat, size = '') {
 /** Avatar com a cor da categoria em tom suave (fundo translúcido + inicial colorida). */
 export function avatar(name, color, size = '', logo = null) {
   if (logo && /^data:image\//.test(logo)) {
-    return `<span class="avatar logo ${size}"><img src="${escapeHTML(logo)}" alt="" loading="lazy" decoding="async"></span>`;
+    // A imagem vira o próprio fundo do avatar: o recorte arredondado fica limpo, sem camada atrás vazando nas bordas.
+    return `<span class="avatar logo ${size}" style="background-image:url('${logo.replace(/'/g, '%27')}')" role="img" aria-label="${escapeHTML(name || '')}"></span>`;
   }
   return `<span class="avatar ${size}" style="--c:${escapeHTML(color)}">${escapeHTML(String(name || '?').charAt(0).toUpperCase())}</span>`;
 }
