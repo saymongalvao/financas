@@ -8,7 +8,7 @@ import {
   fmt, fmtShort, escapeHTML, currentMonthKey, shiftMonthKey, monthLabel, monthShort, todayISO, daysBetween, relativeDue, dateBR
 } from '../utils.js';
 import { openSubscriptionForm } from '../forms.js';
-import { emptyState, avatar } from '../ui.js';
+import { emptyState, avatar, catAvatar } from '../ui.js';
 import { icon } from '../icons.js';
 
 let month = currentMonthKey();
@@ -193,7 +193,7 @@ function categoriesBlock() {
         <ul class="rows dense">
           ${rows.map((r) => `
             <li class="row">
-              <i class="dot" style="--c:${escapeHTML(r.category.color)}"></i>
+              ${catAvatar(r.category, 'sm')}
               <div class="row-main"><span class="row-title">${escapeHTML(r.category.name)}</span></div>
               <div class="row-end inline"><span class="meta num">${pct((r.total / total) * 100)}</span><span class="num amount">${fmt(r.total)}</span></div>
             </li>`).join('')}

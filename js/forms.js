@@ -2,9 +2,11 @@
 import {
   state, categoriesOf, addTransaction, updateTransaction, deleteTransaction, deleteInstallmentGroup,
   saveSubscription, deleteSubscription, paySubscription, skipSubscriptionCycle, addCategory,
-  cardForMethod, invoiceFor, saveCard, deleteCard, lastCharge, knownPeople, catById
+  cardForMethod, invoiceFor, saveCard, deleteCard, lastCharge, knownPeople, catById,
+  updateCategory, PALETTE
 } from './store.js';
-import { openSheet, closeSheet, toast, bindMoney, moneyValue, chipsHTML, bindSingleSelect, avatar, imageToIcon } from './ui.js';
+import { openSheet, closeSheet, toast, bindMoney, moneyValue, chipsHTML, bindSingleSelect, avatar, imageToIcon, catAvatar } from './ui.js';
+import { icon, CATEGORY_ICONS } from './icons.js';
 import { todayISO, fmt, escapeHTML, addMonths, dateBR } from './utils.js';
 
 /* Lembra a última categoria/forma usada por tipo para reduzir toques. */
@@ -610,6 +612,73 @@ export function openCardForm(existing = null) {
           toast('Cartão removido');
         }
       });
+      sheet.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+    }
+  });
+}
+
+/* ======================= CATEGORIAS ======================= */
+/** Editor de categoria: nome, ícone (galeria) e cor. */
+export function openCategoryForm(cat) {
+  const f = { icon: cat.icon || 'cat-other', color: cat.color };
+  const colors = [...new Set([...PALETTE, cat.color])];
+  const html = `
+    <div class="sheet-header">
+      <button type="button" class="link" data-close>Cancelar</button>
+      <strong>${cat.kind === 'income' ? 'Categoria de receita' : 'Categoria de despesa'}</strong>
+      <button type="button" class="link strong" data-save>Salvar</button>
+    </div>
+    <form class="sheet-body form" novalidate>
+      <div class="cat-preview">
+        <span id="cat-preview"></span>
+        <input id="cat-name" class="input input-lg" type="text" maxlength="30" value="${escapeHTML(cat.name)}" aria-label="Nome da categoria">
+      </div>
+      <div class="field-label">Ícone</div>
+      <div class="icon-grid">
+        ${CATEGORY_ICONS.map(([id, label]) => `<button type="button" class="icon-choice${id === f.icon ? ' active' : ''}" data-icon-choice="${id}" aria-label="${label}" title="${label}">${icon(id, 22)}</button>`).join('')}
+      </div>
+      <div class="field-label">Cor</div>
+      <div class="chips color-row">
+        ${colors.map((c) => `<button type="button" class="color-dot${c.toLowerCase() === f.color.toLowerCase() ? ' active' : ''}" data-color-choice="${c}" style="--c:${c}" aria-label="Cor ${c}"></button>`).join('')}
+        <label class="color-dot custom" title="Outra cor" aria-label="Escolher outra cor"><input type="color" id="cat-color" value="${escapeHTML(cat.color)}"></label>
+      </div>
+      <button type="submit" class="btn primary block">Salvar</button>
+    </form>`;
+
+  openSheet(html, {
+    onMount(sheet) {
+      const preview = sheet.querySelector('#cat-preview');
+      const render = () => { preview.innerHTML = catAvatar({ ...cat, icon: f.icon, color: f.color }, 'xl'); };
+      render();
+      sheet.addEventListener('click', (e) => {
+        const ic = e.target.closest('[data-icon-choice]');
+        if (ic) {
+          f.icon = ic.dataset.iconChoice;
+          sheet.querySelectorAll('[data-icon-choice]').forEach((b) => b.classList.toggle('active', b === ic));
+          render();
+          return;
+        }
+        const col = e.target.closest('[data-color-choice]');
+        if (col) {
+          f.color = col.dataset.colorChoice;
+          sheet.querySelectorAll('[data-color-choice]').forEach((b) => b.classList.toggle('active', b === col));
+          render();
+          return;
+        }
+        if (e.target.closest('[data-save]')) submit();
+      });
+      sheet.querySelector('#cat-color').addEventListener('input', (e) => {
+        f.color = e.target.value;
+        sheet.querySelectorAll('[data-color-choice]').forEach((b) => b.classList.remove('active'));
+        render();
+      });
+      const submit = async () => {
+        const name = sheet.querySelector('#cat-name').value.trim();
+        if (!name) { toast('Dê um nome para a categoria', 'error'); return; }
+        await updateCategory(cat.id, { name, icon: f.icon, color: f.color });
+        closeSheet();
+        toast('Categoria atualizada', 'success');
+      };
       sheet.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     }
   });

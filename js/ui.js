@@ -1,6 +1,6 @@
 /* Componentes de interface reutilizáveis: folha inferior (bottom sheet), toast, chips e campo monetário. */
 import { fmt, escapeHTML, parseMoney } from './utils.js';
-import { icon } from './icons.js';
+import { icon, guessCategoryIcon } from './icons.js';
 
 const root = () => document.getElementById('sheet-root');
 const sheetEl = () => root().querySelector('.sheet');
@@ -137,7 +137,9 @@ export function chipsHTML(items, selected, { name, colorDot = false } = {}) {
   return items.map((it) => {
     const value = typeof it === 'string' ? it : it.id;
     const label = typeof it === 'string' ? it : it.name;
-    const dot = colorDot && it.color ? `<i class="dot" style="--c:${escapeHTML(it.color)}"></i>` : '';
+    const dot = colorDot && it.color
+      ? `<span class="chip-ico" style="--c:${escapeHTML(it.color)}">${icon(it.icon || guessCategoryIcon(it.name, it.kind), 15)}</span>`
+      : '';
     return `<button type="button" class="chip${value === selected ? ' active' : ''}" data-chip="${escapeHTML(name)}" data-value="${escapeHTML(value)}">${dot}${escapeHTML(label)}</button>`;
   }).join('');
 }
@@ -160,6 +162,13 @@ export function emptyState({ icon: ico = 'receipt', title, text, action, actionL
     <div class="empty-copy"><strong>${escapeHTML(title)}</strong><p>${escapeHTML(text)}</p></div>
     ${action ? `<button type="button" class="btn sm ${compact ? 'ghost' : 'primary'}" data-action="${escapeHTML(action)}">${icon('plus', 16)}${escapeHTML(actionLabel)}</button>` : ''}
   </div>`;
+}
+
+/** Ícone da categoria em avatar tingido com a cor dela. */
+export function catAvatar(cat, size = '') {
+  const name = cat?.icon || guessCategoryIcon(cat?.name, cat?.kind);
+  const px = size === 'lg' ? 21 : size === 'sm' ? 14 : size === 'xl' ? 30 : 19;
+  return `<span class="avatar cat-avatar ${size}" style="--c:${escapeHTML(cat?.color || '#8A8F98')}" aria-hidden="true">${icon(name, px)}</span>`;
 }
 
 /** Avatar com a cor da categoria em tom suave (fundo translúcido + inicial colorida). */

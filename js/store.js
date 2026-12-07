@@ -1,5 +1,6 @@
 /* Estado da aplicação em memória + persistência no IndexedDB + cálculos financeiros. */
 import { db } from './db.js';
+import { guessCategoryIcon } from './icons.js';
 import { uid, todayISO, addMonths, monthKey, shiftMonthKey, currentMonthKey, normalize } from './utils.js';
 
 export const DEFAULT_METHODS = ['Pix', 'Cartão de crédito', 'Cartão de débito', 'Dinheiro', 'Boleto'];
@@ -7,21 +8,21 @@ export const DEFAULT_METHODS = ['Pix', 'Cartão de crédito', 'Cartão de débit
 export const PALETTE = ['#7C8CF0', '#4FBFA0', '#E8A35C', '#E57A86', '#A78BFA', '#5FB8C9', '#D9B44A', '#D98BC6', '#8FBF6A', '#8A8F98'];
 
 export const DEFAULT_CATEGORIES = [
-  { id: 'c-alimentacao', name: 'Alimentação', kind: 'expense', color: '#E8A35C' },
-  { id: 'c-mercado', name: 'Mercado', kind: 'expense', color: '#8FBF6A' },
-  { id: 'c-transporte', name: 'Transporte', kind: 'expense', color: '#5FB8C9' },
-  { id: 'c-moradia', name: 'Moradia', kind: 'expense', color: '#7C8CF0' },
-  { id: 'c-contas', name: 'Contas', kind: 'expense', color: '#D9B44A' },
-  { id: 'c-assinaturas', name: 'Assinaturas', kind: 'expense', color: '#A78BFA' },
-  { id: 'c-saude', name: 'Saúde', kind: 'expense', color: '#E57A86' },
-  { id: 'c-educacao', name: 'Educação', kind: 'expense', color: '#4FBFA0' },
-  { id: 'c-lazer', name: 'Lazer', kind: 'expense', color: '#D98BC6' },
-  { id: 'c-compras', name: 'Compras', kind: 'expense', color: '#6FA8DC' },
-  { id: 'c-outros', name: 'Outros', kind: 'expense', color: '#8A8F98' },
-  { id: 'c-salario', name: 'Salário', kind: 'income', color: '#4CC38A' },
-  { id: 'c-freela', name: 'Freelance', kind: 'income', color: '#6FA8DC' },
-  { id: 'c-rendimentos', name: 'Rendimentos', kind: 'income', color: '#D9B44A' },
-  { id: 'c-outras-receitas', name: 'Outras receitas', kind: 'income', color: '#8A8F98' }
+  { id: 'c-alimentacao', name: 'Alimentação', kind: 'expense', color: '#E8A35C', icon: 'cat-food' },
+  { id: 'c-mercado', name: 'Mercado', kind: 'expense', color: '#8FBF6A', icon: 'cat-cart' },
+  { id: 'c-transporte', name: 'Transporte', kind: 'expense', color: '#5FB8C9', icon: 'cat-car' },
+  { id: 'c-moradia', name: 'Moradia', kind: 'expense', color: '#7C8CF0', icon: 'cat-home' },
+  { id: 'c-contas', name: 'Contas', kind: 'expense', color: '#D9B44A', icon: 'cat-bolt' },
+  { id: 'c-assinaturas', name: 'Assinaturas', kind: 'expense', color: '#A78BFA', icon: 'cat-tv' },
+  { id: 'c-saude', name: 'Saúde', kind: 'expense', color: '#E57A86', icon: 'cat-health' },
+  { id: 'c-educacao', name: 'Educação', kind: 'expense', color: '#4FBFA0', icon: 'cat-edu' },
+  { id: 'c-lazer', name: 'Lazer', kind: 'expense', color: '#D98BC6', icon: 'cat-game' },
+  { id: 'c-compras', name: 'Compras', kind: 'expense', color: '#6FA8DC', icon: 'cat-bag' },
+  { id: 'c-outros', name: 'Outros', kind: 'expense', color: '#8A8F98', icon: 'cat-other' },
+  { id: 'c-salario', name: 'Salário', kind: 'income', color: '#4CC38A', icon: 'cat-salary' },
+  { id: 'c-freela', name: 'Freelance', kind: 'income', color: '#6FA8DC', icon: 'cat-laptop' },
+  { id: 'c-rendimentos', name: 'Rendimentos', kind: 'income', color: '#D9B44A', icon: 'cat-trend' },
+  { id: 'c-outras-receitas', name: 'Outras receitas', kind: 'income', color: '#8A8F98', icon: 'cat-plus' }
 ];
 
 /* Cores da v1 → paleta refinada da v2 (só migra cores que o usuário não alterou). */
@@ -35,6 +36,8 @@ function migrateColors(categories) {
   let changed = false;
   const next = categories.map((c) => {
     const def = DEFAULT_CATEGORIES.find((d) => d.id === c.id);
+    // Categorias sem ícone (versões anteriores) ganham o padrão ou um palpite pelo nome.
+    if (!c.icon) { changed = true; c = { ...c, icon: def?.icon || guessCategoryIcon(c.name, c.kind) }; }
     if (def && LEGACY_COLORS[c.id] && c.color.toLowerCase() === LEGACY_COLORS[c.id]) { changed = true; return { ...c, color: def.color }; }
     return c;
   });
@@ -96,7 +99,7 @@ export async function addCategory(name, kind) {
   const exists = state.categories.find((c) => c.kind === kind && normalize(c.name) === normalize(trimmed));
   if (exists) return exists;
   const used = state.categories.length;
-  const cat = { id: `c-${uid()}`, name: trimmed, kind, color: PALETTE[used % PALETTE.length] };
+  const cat = { id: `c-${uid()}`, name: trimmed, kind, color: PALETTE[used % PALETTE.length], icon: guessCategoryIcon(trimmed, kind) };
   state.categories = [...state.categories, cat];
   await saveMeta('categories');
   emit();
@@ -133,7 +136,7 @@ export async function deleteMethod(name) {
 }
 
 export function catById(id) {
-  return state.categories.find((c) => c.id === id) || { id: null, name: 'Sem categoria', color: '#8A8F98', kind: 'expense' };
+  return state.categories.find((c) => c.id === id) || { id: null, name: 'Sem categoria', color: '#8A8F98', kind: 'expense', icon: 'cat-other' };
 }
 export const categoriesOf = (kind) => state.categories.filter((c) => c.kind === kind);
 

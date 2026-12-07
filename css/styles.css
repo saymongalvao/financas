@@ -1032,3 +1032,25 @@ body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 4px 14px color-mix(in srgb, var(--pos) 28%, transparent);
   color: #05140d;
 }
+
+/* ---------- 20. Ícones de categoria ---------- */
+.cat-avatar { background: color-mix(in srgb, var(--c) 17%, transparent); color: var(--c); }
+.cat-avatar .ico { stroke-width: 1.9; }
+.avatar.sm.cat-avatar { width: 28px; height: 28px; border-radius: 9px; }
+.chip-ico { display: inline-grid; place-items: center; color: var(--c); margin-left: -3px; }
+.chip.active .chip-ico { color: var(--c); }
+.cat-edit-btn { border: 0; background: none; padding: 0; border-radius: 12px; flex: none; }
+.cat-preview { display: flex; align-items: center; gap: var(--s-3); }
+.cat-preview .input { flex: 1; }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; }
+.icon-choice {
+  display: grid; place-items: center; aspect-ratio: 1; border-radius: 14px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, .05); color: var(--text-2);
+}
+[data-theme="light"] .icon-choice { background: rgba(0, 0, 0, .04); }
+.icon-choice.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: var(--accent-soft); }
+.color-row { gap: 10px; }
+.color-dot { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--c); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .15); position: relative; }
+.color-dot.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c); }
+.color-dot.custom { background: conic-gradient(#E57A86, #E8A35C, #D9B44A, #8FBF6A, #5FB8C9, #7C8CF0, #A78BFA, #E57A86); cursor: pointer; }
+.color-dot.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }

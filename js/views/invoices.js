@@ -2,7 +2,7 @@
 import { state, subLogo, cardInvoices, invoiceFor, invoiceStatus, catById } from '../store.js';
 import { fmt, escapeHTML, todayISO, daysBetween, dateBR, monthLabel, monthKey } from '../utils.js';
 import { openTransactionForm, openCardForm } from '../forms.js';
-import { emptyState, avatar } from '../ui.js';
+import { emptyState, avatar, catAvatar } from '../ui.js';
 import { icon } from '../icons.js';
 
 let cardId = null;
@@ -27,7 +27,7 @@ function itemRow(t) {
   const meta = [dateBR(t.date).slice(0, 5), c.name !== title ? c.name : '', t.installment ? `${t.installment.n}/${t.installment.total}` : '', t.subscriptionId && c.name !== 'Assinaturas' ? 'Assinatura' : '']
     .filter(Boolean).join(' · ');
   return `<li class="row tappable" data-tx="${escapeHTML(t.id)}">
-    ${avatar(t.subscriptionId ? title : c.name, c.color, '', subLogo(t.subscriptionId))}
+    ${t.subscriptionId ? avatar(title, c.color, '', subLogo(t.subscriptionId)) : catAvatar(c)}
     <div class="row-main"><span class="row-title">${escapeHTML(title)}</span><span class="row-sub num">${escapeHTML(meta)}</span></div>
     <span class="num amount ${t.type === 'income' ? 'pos' : ''}">${t.type === 'income' ? '−' : ''}${fmt(t.amount)}</span>
   </li>`;

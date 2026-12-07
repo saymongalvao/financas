@@ -3,9 +3,9 @@ import {
   state, updateSettings, addCategory, updateCategory, deleteCategory, categoryUsage,
   addMethod, deleteMethod, wipeAll, categoriesOf, processSubscriptions
 } from '../store.js';
-import { openCardForm } from '../forms.js';
+import { openCardForm, openCategoryForm } from '../forms.js';
 import { exportJSON, exportTransactionsCSV, exportSubscriptionsCSV, importFile } from '../backup.js';
-import { bindMoney, moneyValue, toast, applyGlass } from '../ui.js';
+import { bindMoney, moneyValue, toast, applyGlass, catAvatar } from '../ui.js';
 import { escapeHTML } from '../utils.js';
 import { icon } from '../icons.js';
 
@@ -34,11 +34,9 @@ const glassLabel = (v) => (v <= 20 ? 'Bem transparente' : v >= 80 ? 'Colorido' :
 function categoryRows(kind) {
   return categoriesOf(kind).map((c) => `
     <li class="row">
-      <label class="swatch" style="--c:${escapeHTML(c.color)}" title="Alterar cor">
-        <input type="color" value="${escapeHTML(c.color)}" data-cat-color="${escapeHTML(c.id)}" aria-label="Cor de ${escapeHTML(c.name)}">
-      </label>
+      <button type="button" class="cat-edit-btn" data-cat-edit="${escapeHTML(c.id)}" aria-label="Editar ícone e cor de ${escapeHTML(c.name)}">${catAvatar(c)}</button>
       <div class="row-main"><span class="row-title">${escapeHTML(c.name)}</span><span class="row-sub num">${categoryUsage(c.id)} uso(s)</span></div>
-      <button type="button" class="icon-btn sm" data-cat-rename="${escapeHTML(c.id)}" aria-label="Renomear ${escapeHTML(c.name)}">${icon('pencil', 16)}</button>
+      <button type="button" class="icon-btn sm" data-cat-edit="${escapeHTML(c.id)}" aria-label="Editar ${escapeHTML(c.name)}">${icon('pencil', 16)}</button>
       <button type="button" class="icon-btn sm danger" data-cat-del="${escapeHTML(c.id)}" aria-label="Excluir ${escapeHTML(c.name)}">${icon('trash', 16)}</button>
     </li>`).join('');
 }
@@ -194,14 +192,16 @@ export function render(view) {
     if (catAdd) {
       const kind = catAdd.dataset.catAdd;
       const name = prompt(`Nova categoria de ${kind === 'income' ? 'receita' : 'despesa'}:`);
-      if (name && name.trim()) await addCategory(name, kind);
+      if (name && name.trim()) {
+        const cat = await addCategory(name, kind);
+        openCategoryForm(cat);
+      }
       return;
     }
-    const rename = e.target.closest('[data-cat-rename]');
-    if (rename) {
-      const cat = state.categories.find((c) => c.id === rename.dataset.catRename);
-      const name = cat && prompt('Novo nome:', cat.name);
-      if (name && name.trim()) await updateCategory(cat.id, { name: name.trim() });
+    const catEdit = e.target.closest('[data-cat-edit]');
+    if (catEdit) {
+      const cat = state.categories.find((c) => c.id === catEdit.dataset.catEdit);
+      if (cat) openCategoryForm(cat);
       return;
     }
     const del = e.target.closest('[data-cat-del]');
@@ -228,9 +228,6 @@ export function render(view) {
     }
   };
 
-  view.querySelectorAll('[data-cat-color]').forEach((input) => {
-    input.addEventListener('change', () => updateCategory(input.dataset.catColor, { color: input.value }));
-  });
 
   const glassRange = view.querySelector('[data-glass]');
   glassRange.addEventListener('input', () => {

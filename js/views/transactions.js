@@ -4,7 +4,7 @@ import {
   fmt, escapeHTML, todayISO, addMonths, dateBR, currentMonthKey, shiftMonthKey, monthLabel, monthKey, dayLabel, normalize
 } from '../utils.js';
 import { openTransactionForm } from '../forms.js';
-import { emptyState, avatar, toast } from '../ui.js';
+import { emptyState, avatar, catAvatar, toast } from '../ui.js';
 import { icon } from '../icons.js';
 
 const filters = {
@@ -116,7 +116,7 @@ function listHTML(items) {
             const metaText = meta.filter(Boolean).join(' · ');
             const future = t.date > today;
             return `<li class="row tappable${future ? ' future' : ''}" data-tx="${escapeHTML(t.id)}">
-              ${avatar(t.subscriptionId ? title : c.name, c.color, '', subLogo(t.subscriptionId))}
+              ${t.subscriptionId ? avatar(title, c.color, '', subLogo(t.subscriptionId)) : catAvatar(c)}
               <div class="row-main"><span class="row-title">${escapeHTML(title)}</span><span class="row-sub">${escapeHTML(metaText)}${future ? ' · Agendado' : ''}</span></div>
               ${t.reimbursement
                 ? `<span class="num amount muted-amount">+${fmt(t.amount)}</span>`

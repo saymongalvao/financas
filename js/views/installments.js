@@ -2,7 +2,7 @@
 import { state, installmentPlans, installmentCommitment, catById, cardForMethod } from '../store.js';
 import { fmt, fmtShort, escapeHTML, dateBR, monthShort, monthKey, monthLabel } from '../utils.js';
 import { openTransactionForm } from '../forms.js';
-import { emptyState, avatar } from '../ui.js';
+import { emptyState, catAvatar } from '../ui.js';
 
 let showDone = false;
 
@@ -15,7 +15,7 @@ function planRow(p) {
     : `quitada em ${dateBR(p.lastCash)}`;
   return `
     <li class="row tappable plan${p.done ? ' done' : ''}" data-plan="${escapeHTML(p.group)}">
-      ${avatar(c.name, c.color, 'lg')}
+      ${catAvatar(c, 'lg')}
       <div class="row-main">
         <span class="row-title">${escapeHTML(p.description)}</span>
         <span class="row-sub num">${p.paidCount}/${p.total} pagas · ${escapeHTML(card ? card.name : p.method || '—')}</span>
