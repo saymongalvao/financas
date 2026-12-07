@@ -770,3 +770,7 @@ a.row { color: var(--text); }
 .logo-actions { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .logo-buttons { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .logo-buttons .btn[hidden] { display: none; }
+
+/* ---------- 17. Utilitários ---------- */
+.muted-amount { color: var(--text-3); }
+.btn:disabled { opacity: .4; cursor: default; transform: none; }

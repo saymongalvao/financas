@@ -549,18 +549,27 @@ export async function processSubscriptions() {
 }
 
 /* ---------- Cálculos ---------- */
-const signed = (t) => (t.type === 'income' ? t.amount : -t.amount);
+/** Efeito de um registro no saldo da conta: receita soma, despesa subtrai. */
+export function cashEffect(t) {
+  switch (t.type) {
+    case 'income': return t.amount;
+    case 'expense': return -t.amount;
+    case 'transfer': return t.direction === 'in' ? -t.amount : t.amount;
+    default: return 0;
+  }
+}
+const isFlow = (t) => t.type === 'income' || t.type === 'expense';
 
 export function currentBalance() {
   const today = todayISO();
-  return state.transactions.reduce((acc, t) => (cashDate(t) <= today ? acc + signed(t) : acc), state.settings.initialBalance || 0);
+  return state.transactions.reduce((acc, t) => (cashDate(t) <= today ? acc + cashEffect(t) : acc), state.settings.initialBalance || 0);
 }
 
 export function monthTotals(key) {
   let income = 0;
   let expense = 0;
   for (const t of state.transactions) {
-    if (monthKey(t.date) !== key) continue;
+    if (monthKey(t.date) !== key || !isFlow(t)) continue; // só receitas e despesas entram no resumo
     if (t.reimbursement) expense -= t.amount; // reembolso reduz o seu gasto real
     else if (t.type === 'income') income += t.amount;
     else expense += t.amount;

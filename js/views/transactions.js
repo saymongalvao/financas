@@ -1,5 +1,5 @@
 /* Lista de lançamentos com filtros por período, tipo, categoria, forma de pagamento e busca. */
-import { state, catById, subLogo, cardForMethod, invoiceFor } from '../store.js';
+import { state, catById, subLogo, cashEffect, cardForMethod, invoiceFor } from '../store.js';
 import {
   fmt, escapeHTML, todayISO, addMonths, dateBR, currentMonthKey, shiftMonthKey, monthLabel, monthKey, dayLabel, normalize
 } from '../utils.js';
@@ -36,7 +36,8 @@ function inPeriod(date) {
 function filtered() {
   const q = normalize(filters.q);
   return state.transactions.filter((t) =>
-    inPeriod(t.date)
+    !t.boxId
+    && inPeriod(t.date)
     && (filters.type === 'all' || t.type === filters.type)
     && (filters.categoryId === 'all' || t.categoryId === filters.categoryId)
     && (filters.method === 'all' || t.method === filters.method)
@@ -95,7 +96,7 @@ function listHTML(items) {
   }
   const today = todayISO();
   return [...groups.entries()].map(([date, list]) => {
-    const dayNet = list.reduce((a, t) => a + (t.type === 'income' ? t.amount : -t.amount), 0);
+    const dayNet = list.reduce((a, t) => a + cashEffect(t), 0);
     return `
       <section class="day">
         <header class="day-head"><span>${date === today ? 'Hoje' : dayLabel(date)}</span><span class="num ${dayNet < 0 ? '' : 'pos'}">${dayNet > 0 ? '+' : ''}${fmt(dayNet)}</span></header>

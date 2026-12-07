@@ -67,6 +67,8 @@ export function bindMoney(input, initialCents = 0) {
     input.dataset.cents = String(c);
     input.value = fmt(c);
   };
+  // Como a máscara cancela a digitação nativa, avisamos os outros ouvintes manualmente.
+  const notify = () => input.dispatchEvent(new Event('input', { bubbles: true }));
   const toEnd = () => {
     const len = input.value.length;
     try { input.setSelectionRange(len, len); } catch { /* alguns tipos não suportam seleção */ }
@@ -75,7 +77,9 @@ export function bindMoney(input, initialCents = 0) {
   // Controla cada tecla: o valor sempre cresce pela direita, independentemente da posição do cursor.
   input.addEventListener('beforeinput', (e) => {
     const type = e.inputType || '';
-    const cur = Number(input.dataset.cents || 0);
+    // Com texto selecionado, digitar ou apagar substitui o valor inteiro.
+    const hasSelection = input.selectionStart !== input.selectionEnd;
+    const cur = hasSelection ? 0 : Number(input.dataset.cents || 0);
     if (type.startsWith('insert')) {
       e.preventDefault();
       const raw = e.data ?? e.dataTransfer?.getData('text') ?? '';
@@ -87,10 +91,12 @@ export function bindMoney(input, initialCents = 0) {
         if (d) setCents(Number((String(cur) + d).replace(/^0+/, '').slice(0, 11) || 0));
       }
       toEnd();
+      notify();
     } else if (type.startsWith('delete')) {
       e.preventDefault();
-      setCents(Math.floor(cur / 10));
+      setCents(hasSelection ? 0 : Math.floor(cur / 10));
       toEnd();
+      notify();
     }
   });
   // Reserva para navegadores sem "beforeinput" cancelável.

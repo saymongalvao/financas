@@ -94,7 +94,8 @@ async function init() {
   });
 
   document.getElementById('btn-add').addEventListener('click', () => {
-    if (routeFromHash() === 'assinaturas') openSubscriptionForm();
+    const r = routeFromHash();
+    if (r === 'assinaturas') openSubscriptionForm();
     else openTransactionForm();
   });
 

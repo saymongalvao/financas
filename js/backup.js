@@ -63,7 +63,7 @@ function validateBackup(obj) {
   if (!data || !Array.isArray(data.transactions) || !Array.isArray(data.subscriptions)) {
     throw new Error('Este JSON não é um backup deste aplicativo.');
   }
-  const okTx = data.transactions.every((t) => t && t.id && typeof t.amount === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'income' || t.type === 'expense'));
+  const okTx = data.transactions.every((t) => t && t.id && typeof t.amount === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'transfer' || t.type === 'yield' || t.type === 'income' || t.type === 'expense'));
   const okSubs = data.subscriptions.every((s) => s && s.id && typeof s.amount === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(s.nextDate));
   if (!okTx || !okSubs) throw new Error('O backup contém registros corrompidos.');
   return data;
@@ -87,7 +87,7 @@ export function buildTransactionsCSV() {
   const lines = [csvLine(TX_HEADER)];
   for (const t of rows) {
     lines.push(csvLine([
-      t.type === 'income' ? 'receita' : 'despesa',
+      t.type === 'income' ? 'receita' : t.type === 'expense' ? 'despesa' : t.type === 'yield' ? 'rendimento caixinha' : (t.direction === 'in' ? 'guardado caixinha' : 'resgate caixinha'),
       dateBR(t.date),
       t.description,
       centsToPlain(t.amount),
@@ -201,6 +201,7 @@ async function importCSV(text) {
       const date = parseDateFlexible(o.data);
       const amount = parseMoney(o.valor);
       if (!date || !amount) continue;
+      if (/caixinha/.test(normalize(o.tipo))) continue; // movimentos de caixinha só voltam pelo backup JSON
       const rawValue = String(o.valor).trim();
       const type = o.tipo
         ? (normalize(o.tipo).startsWith('rec') || normalize(o.tipo).startsWith('ent') ? 'income' : 'expense')
