@@ -2,7 +2,7 @@
 import {
   state, currentBalance, monthTotals, expensesByCategory, monthlyHistory,
   subscriptionsMonthlyEquivalent, subscriptionsChargedInMonth, upcomingSubscriptions, catById,
-  cardSummary, installmentPlans, pendingShares, myShare
+  cardSummary, installmentPlans, pendingShares, myShare, othersInMonth
 } from '../store.js';
 import {
   fmt, fmtShort, escapeHTML, currentMonthKey, shiftMonthKey, monthLabel, monthShort, todayISO, daysBetween, relativeDue, dateBR
@@ -70,6 +70,10 @@ function metricsBlock(totals) {
           <strong class="num ${totals.net < 0 ? 'neg' : totals.net > 0 ? 'pos' : ''}">${totals.net > 0 ? '+' : ''}${fmt(totals.net)}</strong>
         </div>
         <div class="meter" role="img" aria-label="Despesas consumiram ${pct(ratio)} das receitas"><span style="width:${ratio.toFixed(1)}%"></span></div>
+        ${(() => {
+          const o = othersInMonth(month);
+          return o.total ? `<a class="meta num others-note" href="#/pessoas">${icon('users', 14)}Fora das despesas: ${fmt(o.total)} de outras pessoas nas assinaturas divididas${o.pending ? ` · ${fmt(o.pending)} a receber` : ''}</a>` : '';
+        })()}
         <span class="meta">${totals.income > 0
           ? `Despesas consumiram <b class="num">${pct(ratio)}</b> das receitas${savings !== null && savings > 0 ? ` · taxa de poupança <b class="num">${pct(savings)}</b>` : ''}`
           : 'Registre uma receita para acompanhar quanto do que entra é gasto.'}</span>

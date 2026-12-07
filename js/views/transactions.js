@@ -1,5 +1,5 @@
 /* Lista de lançamentos com filtros por período, tipo, categoria, forma de pagamento e busca. */
-import { state, catById, subLogo, cashEffect, cardForMethod, invoiceFor } from '../store.js';
+import { state, catById, subLogo, cashEffect, myPart, othersPart, cardForMethod, invoiceFor } from '../store.js';
 import {
   fmt, escapeHTML, todayISO, addMonths, dateBR, currentMonthKey, shiftMonthKey, monthLabel, monthKey, dayLabel, normalize
 } from '../utils.js';
@@ -96,27 +96,31 @@ function listHTML(items) {
   }
   const today = todayISO();
   return [...groups.entries()].map(([date, list]) => {
-    const dayNet = list.reduce((a, t) => a + cashEffect(t), 0);
+    // Saldo do dia considerando só o que é seu (partes de outras pessoas ficam de fora).
+    const dayNet = list.reduce((a, t) => a + (t.reimbursement ? 0 : t.type === 'income' ? t.amount : t.type === 'expense' ? -myPart(t) : cashEffect(t)), 0);
     return `
       <section class="day">
-        <header class="day-head"><span>${date === today ? 'Hoje' : dayLabel(date)}</span><span class="num ${dayNet < 0 ? '' : 'pos'}">${dayNet > 0 ? '+' : ''}${fmt(dayNet)}</span></header>
+        <header class="day-head"><span>${date === today ? 'Hoje' : dayLabel(date)}</span><span class="num ${dayNet > 0 ? 'pos' : ''}">${dayNet > 0 ? '+' : ''}${fmt(dayNet)}</span></header>
         <ul class="panel rows">
           ${list.map((t) => {
             const c = catById(t.categoryId);
             const title = t.description || c.name;
             const card = cardForMethod(t.method);
+            const others = othersPart(t);
             const splitInfo = t.split?.people?.length
-              ? `dividida · ${t.split.people.filter((p) => p.receivedAt).length}/${t.split.people.length} pagaram`
+              ? `sua parte de ${fmt(t.amount)} · ${t.split.people.filter((p) => p.receivedAt).length}/${t.split.people.length} pagaram`
               : '';
             const meta = t.reimbursement
-              ? ['Reembolso de assinatura', t.method].filter(Boolean)
+              ? [`Reembolso de ${t.reimbursement.name || 'outra pessoa'}`]
               : [c.name !== title ? c.name : '', card ? `${card.name} · fatura ${dateBR(invoiceFor(card, t.date).dueDate).slice(0, 5)}` : t.method, t.installment ? `${t.installment.n}/${t.installment.total}` : '', t.subscriptionId ? (splitInfo || 'Assinatura') : ''];
             const metaText = meta.filter(Boolean).join(' · ');
             const future = t.date > today;
             return `<li class="row tappable${future ? ' future' : ''}" data-tx="${escapeHTML(t.id)}">
               ${avatar(t.subscriptionId ? title : c.name, c.color, '', subLogo(t.subscriptionId))}
               <div class="row-main"><span class="row-title">${escapeHTML(title)}</span><span class="row-sub">${escapeHTML(metaText)}${future ? ' · Agendado' : ''}</span></div>
-              <span class="num amount ${t.type === 'income' ? 'pos' : ''}">${t.type === 'income' ? '+' : '−'}${fmt(t.amount)}</span>
+              ${t.reimbursement
+                ? `<span class="num amount muted-amount">+${fmt(t.amount)}</span>`
+                : `<span class="num amount ${t.type === 'income' ? 'pos' : ''}">${t.type === 'income' ? '+' : '−'}${fmt(t.type === 'expense' && others ? myPart(t) : t.amount)}</span>`}
             </li>`;
           }).join('')}
         </ul>
@@ -126,8 +130,11 @@ function listHTML(items) {
 
 export function render(view) {
   const items = filtered();
-  const income = items.filter((t) => t.type === 'income').reduce((a, t) => a + t.amount, 0);
-  const expense = items.filter((t) => t.type === 'expense').reduce((a, t) => a + t.amount, 0);
+  // Só o que é seu: reembolsos não são receita e despesas divididas entram com a sua parte.
+  const income = items.filter((t) => t.type === 'income' && !t.reimbursement).reduce((a, t) => a + t.amount, 0);
+  const expense = items.filter((t) => t.type === 'expense').reduce((a, t) => a + myPart(t), 0);
+  const othersTotal = items.reduce((a, t) => a + othersPart(t), 0);
+  const othersPending = items.reduce((a, t) => a + (t.split?.people || []).filter((p) => !p.receivedAt).reduce((x, p) => x + p.amount, 0), 0);
   const n = activeFilterCount();
   const periodLabel = filters.period === 'month' ? monthLabel(filters.month)
     : filters.period === 'year' ? `Ano de ${filters.month.slice(0, 4)}` : '';
@@ -157,7 +164,7 @@ export function render(view) {
     <section class="panel metrics">
       <div class="metric"><span class="label"><i class="sem-dot pos"></i>Entradas</span><strong class="num">${fmt(income)}</strong></div>
       <div class="metric"><span class="label"><i class="sem-dot neg"></i>Saídas</span><strong class="num">${fmt(expense)}</strong></div>
-      <div class="metric span"><div class="metric-row"><span class="label">Saldo do período · ${items.length} ${items.length === 1 ? 'item' : 'itens'}</span><strong class="num ${income - expense < 0 ? 'neg' : income - expense > 0 ? 'pos' : ''}">${income - expense > 0 ? '+' : ''}${fmt(income - expense)}</strong></div></div>
+      <div class="metric span"><div class="metric-row"><span class="label">Saldo do período · ${items.length} ${items.length === 1 ? 'item' : 'itens'}</span><strong class="num ${income - expense < 0 ? 'neg' : income - expense > 0 ? 'pos' : ''}">${income - expense > 0 ? '+' : ''}${fmt(income - expense)}</strong></div>${othersTotal ? `<span class="meta num others-note">${icon('users', 14)}Fora dos seus gastos: ${fmt(othersTotal)} de outras pessoas nas assinaturas divididas${othersPending ? ` · ${fmt(othersPending)} a receber` : ' · tudo recebido'}</span>` : ''}</div>
     </section>
 
     <div id="tx-list" class="days">${listHTML(items)}</div>`;

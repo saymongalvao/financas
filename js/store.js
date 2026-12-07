@@ -608,27 +608,55 @@ export function currentBalance() {
   return state.transactions.reduce((acc, t) => (cashDate(t) <= today ? acc + cashEffect(t) : acc), state.settings.initialBalance || 0);
 }
 
+/* ---------- Separação: o que é seu × o que é de outras pessoas ---------- */
+
+/** Parte das outras pessoas numa cobrança dividida (0 se não for dividida). */
+export const othersPart = (t) => (t.split?.people || []).reduce((a, p) => a + p.amount, 0);
+
+/** Quanto de um lançamento é realmente seu. Reembolsos não são seus: só devolvem a parte de outra pessoa. */
+export function myPart(t) {
+  if (t.reimbursement) return 0;
+  if (t.type === 'expense') return Math.max(0, t.amount - othersPart(t));
+  return t.amount;
+}
+
+/**
+ * Resumo do mês considerando só o que é seu:
+ * - despesas divididas entram apenas com a sua parte;
+ * - reembolsos de quem divide com você não contam como receita.
+ */
 export function monthTotals(key) {
   let income = 0;
   let expense = 0;
   for (const t of state.transactions) {
-    if (monthKey(t.date) !== key || !isFlow(t)) continue; // só receitas e despesas entram no resumo
-    if (t.reimbursement) expense -= t.amount; // reembolso reduz o seu gasto real
-    else if (t.type === 'income') income += t.amount;
-    else expense += t.amount;
+    if (monthKey(t.date) !== key || !isFlow(t) || t.reimbursement) continue;
+    if (t.type === 'income') income += t.amount;
+    else expense += myPart(t);
   }
-  expense = Math.max(0, expense);
   return { income, expense, net: income - expense };
+}
+
+/** Valores de outras pessoas pagos por você no mês (assinaturas divididas): total e quanto ainda falta receber. */
+export function othersInMonth(key) {
+  let total = 0;
+  let pending = 0;
+  for (const t of state.transactions) {
+    if (monthKey(t.date) !== key || !t.split) continue;
+    for (const p of t.split.people) {
+      total += p.amount;
+      if (!p.receivedAt) pending += p.amount;
+    }
+  }
+  return { total, pending };
 }
 
 export function expensesByCategory(key) {
   const map = new Map();
   for (const t of state.transactions) {
-    if (monthKey(t.date) !== key) continue;
-    if (t.reimbursement) map.set(t.categoryId, (map.get(t.categoryId) || 0) - t.amount);
-    else if (t.type === 'expense') map.set(t.categoryId, (map.get(t.categoryId) || 0) + t.amount);
+    if (monthKey(t.date) !== key || t.type !== 'expense') continue;
+    const mine = myPart(t);
+    if (mine > 0) map.set(t.categoryId, (map.get(t.categoryId) || 0) + mine);
   }
-  for (const [k, v] of map) if (v <= 0) map.delete(k);
   return [...map.entries()]
     .map(([categoryId, total]) => ({ category: catById(categoryId), total }))
     .sort((a, b) => b.total - a.total);

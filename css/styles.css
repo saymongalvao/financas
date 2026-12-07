@@ -791,3 +791,6 @@ a.row { color: var(--text); }
 .person-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); padding: 0 var(--s-4) var(--s-4); }
 .person-foot { padding: 0 var(--s-4) var(--s-3); }
 .summary-value.pos { color: var(--pos); }
+.others-note { display: flex; align-items: flex-start; gap: 6px; color: var(--text-3); }
+.others-note .ico { flex: none; margin-top: 2px; color: var(--pos); }
+a.others-note { text-decoration: none; }
