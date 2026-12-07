@@ -1,0 +1,145 @@
+/* Assinaturas: resumo de custos e lista ordenada pela próxima cobrança, com destaque de urgência. */
+import {
+  state, catById, subscriptionsMonthlyEquivalent, subscriptionsYearlyTotal, subscriptionsChargedInMonth, paySubscription,
+  myShare, subLogo, pendingShares, receiveShare, undoShare, cardForMethod, invoiceFor
+} from '../store.js';
+import { fmt, escapeHTML, todayISO, daysBetween, relativeDue, dateBR, currentMonthKey, monthShort } from '../utils.js';
+import { openSubscriptionForm } from '../forms.js';
+import { emptyState, toast, avatar } from '../ui.js';
+import { icon } from '../icons.js';
+
+function row(s, today) {
+  const c = catById(s.categoryId);
+  const days = daysBetween(today, s.nextDate);
+  const tone = !s.active ? '' : days < 0 ? 'danger' : days <= 3 ? 'warn' : days <= 7 ? 'soon' : '';
+  const showPay = s.active && !s.autoPost && days <= 3;
+  return `
+    <li class="row tappable sub-row${s.active ? '' : ' paused'}${tone ? ` tone-${tone}` : ''}" data-sub="${escapeHTML(s.id)}">
+      ${avatar(s.name, c.color, 'lg', s.logo)}
+      <div class="row-main">
+        <span class="row-title">${escapeHTML(s.name)}</span>
+        <span class="row-sub">${s.cycle === 'yearly' ? 'Anual' : 'Mensal'} · ${escapeHTML(s.method || 'Sem forma')}</span>
+        ${s.split?.length ? `<span class="row-sub shared">${icon('users', 14)}Você paga ${fmt(myShare(s))} · com ${s.split.map((p) => escapeHTML(p.name)).join(', ')}</span>` : ''}
+        <span class="row-sub num">${s.active ? `<span class="pill ${tone}">${relativeDue(days)}</span> ${dateBR(s.nextDate)}` : '<span class="pill">Pausada</span>'}</span>
+      </div>
+      <div class="row-end">
+        <span class="num amount">${fmt(s.amount)}</span>
+        ${s.split?.length ? '<span class="meta">total</span>' : ''}
+        ${s.cycle === 'yearly' ? `<span class="meta num">${fmt(Math.round(s.amount / 12))}/mês</span>` : '<span class="meta">/mês</span>'}
+        ${showPay ? `<button type="button" class="btn xs primary" data-pay="${escapeHTML(s.id)}">Pagar</button>` : ''}
+      </div>
+    </li>`;
+}
+
+function sharesBlock() {
+  const list = pendingShares();
+  if (!list.length) return '';
+  const total = list.reduce((a, x) => a + x.pendingAmount, 0);
+  const people = list.reduce((a, x) => a + x.pending.length, 0);
+  return `
+    <section class="section">
+      <header class="section-head"><h2>A receber</h2><span class="section-meta num">${fmt(total)} · ${people} pagamento${people === 1 ? '' : 's'}</span></header>
+      <ul class="panel rows">
+        ${list.map(({ charge, people: ps, pending, pendingAmount, mine }) => {
+          const c = catById(charge.categoryId);
+          const card = cardForMethod(charge.method);
+          const when = card ? `fatura ${dateBR(invoiceFor(card, charge.date).dueDate).slice(0, 5)}` : dateBR(charge.date).slice(0, 5);
+          return `<li class="share-item">
+            <div class="row">
+              ${avatar(charge.description, c.color, '', subLogo(charge.subscriptionId))}
+              <div class="row-main">
+                <span class="row-title">${escapeHTML(charge.description)}</span>
+                <span class="row-sub num">Faltam ${pending.length} de ${ps.length} · sua parte ${fmt(mine)}</span>
+                <span class="row-sub num">${when === dateBR(charge.date).slice(0, 5) ? `Cobrada em ${when}` : `Na ${when}`}</span>
+              </div>
+              <div class="row-end"><span class="num amount pos">${fmt(pendingAmount)}</span><span class="meta">a receber</span></div>
+            </div>
+            <div class="share-people">
+              ${ps.map((p) => p.receivedAt
+                ? `<button type="button" class="person paid" data-undo="${escapeHTML(charge.id)}|${escapeHTML(p.id)}" aria-label="${escapeHTML(p.name)} já pagou. Toque para desfazer">${icon('check', 14)}${escapeHTML(p.name)} <span class="num">${fmt(p.amount)}</span></button>`
+                : `<button type="button" class="person" data-recv="${escapeHTML(charge.id)}|${escapeHTML(p.id)}" aria-label="Marcar que ${escapeHTML(p.name)} pagou">${escapeHTML(p.name)} <span class="num">${fmt(p.amount)}</span></button>`).join('')}
+            </div>
+          </li>`;
+        }).join('')}
+      </ul>
+      <p class="footnote">Toque no nome quando a pessoa te pagar: o valor entra no saldo e sai dos seus gastos. Toque de novo para desfazer.</p>
+    </section>`;
+}
+
+export function render(view) {
+  const today = todayISO();
+  const subs = state.subscriptions.slice().sort((a, b) => (b.active - a.active) || a.nextDate.localeCompare(b.nextDate));
+  const active = subs.filter((s) => s.active);
+  const paused = subs.filter((s) => !s.active);
+  const dueSoon = active.filter((s) => daysBetween(today, s.nextDate) <= 7);
+  const hasShared = active.some((s) => s.split?.length);
+
+  if (!subs.length) {
+    view.innerHTML = `<div class="panel">${emptyState({
+      icon: 'repeat', title: 'Controle o que renova sozinho',
+      text: 'Cadastre Netflix, Spotify, iCloud, academia ou qualquer cobrança recorrente. O app avisa quando a renovação estiver perto e pode lançar a despesa automaticamente.',
+      action: 'add-sub', actionLabel: 'Adicionar assinatura'
+    })}</div>`;
+    view.onclick = null;
+    return;
+  }
+
+  view.innerHTML = `
+    <section class="summary">
+      <span class="label">${hasShared ? 'Seu custo mensal real' : 'Custo mensal médio'}</span>
+      <div class="summary-value num">${fmt(subscriptionsMonthlyEquivalent({ mine: true }))}</div>
+      <span class="meta num">${hasShared ? `${fmt(subscriptionsMonthlyEquivalent())} cobrados no cartão · ` : ''}${fmt(subscriptionsYearlyTotal({ mine: true }))} por ano · ${active.length} ativa${active.length === 1 ? '' : 's'}</span>
+    </section>
+
+    <section class="panel metrics">
+      <div class="metric"><span class="label">Cobranças em ${monthShort(currentMonthKey())}</span><strong class="num">${fmt(subscriptionsChargedInMonth())}</strong></div>
+      <div class="metric"><span class="label">Próximos 7 dias</span><strong class="num">${fmt(dueSoon.reduce((a, s) => a + s.amount, 0))}</strong></div>
+    </section>
+
+    ${sharesBlock()}
+
+    ${active.length ? `
+      <section class="section">
+        <header class="section-head"><h2>Próximas renovações</h2><span class="section-meta">${active.length}</span></header>
+        <ul class="panel rows">${active.map((s) => row(s, today)).join('')}</ul>
+      </section>` : ''}
+
+    ${paused.length ? `
+      <section class="section">
+        <header class="section-head"><h2>Pausadas</h2><span class="section-meta">${paused.length}</span></header>
+        <ul class="panel rows">${paused.map((s) => row(s, today)).join('')}</ul>
+      </section>` : ''}`;
+
+  view.onclick = async (e) => {
+    const recv = e.target.closest('[data-recv]');
+    if (recv) {
+      const [chargeId, personId] = recv.dataset.recv.split('|');
+      await receiveShare(chargeId, personId);
+      toast('Pagamento recebido', 'success');
+      return;
+    }
+    const undo = e.target.closest('[data-undo]');
+    if (undo) {
+      const [chargeId, personId] = undo.dataset.undo.split('|');
+      if (confirm('Desfazer? O reembolso será apagado e a pessoa volta para "a receber".')) {
+        await undoShare(chargeId, personId);
+        toast('Desfeito');
+      }
+      return;
+    }
+    const pay = e.target.closest('[data-pay]');
+    if (pay) {
+      const s = state.subscriptions.find((x) => x.id === pay.dataset.pay);
+      if (s && confirm(`Registrar a cobrança de ${s.name} (${fmt(s.amount)})?`)) {
+        await paySubscription(s.id);
+        toast('Cobrança registrada', 'success');
+      }
+      return;
+    }
+    const el = e.target.closest('[data-sub]');
+    if (el) {
+      const s = state.subscriptions.find((x) => x.id === el.dataset.sub);
+      if (s) openSubscriptionForm(s);
+    }
+  };
+}

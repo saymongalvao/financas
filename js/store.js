@@ -1,0 +1,673 @@
+/* Estado da aplicação em memória + persistência no IndexedDB + cálculos financeiros. */
+import { db } from './db.js';
+import { uid, todayISO, addMonths, monthKey, shiftMonthKey, currentMonthKey, normalize } from './utils.js';
+
+export const DEFAULT_METHODS = ['Pix', 'Cartão de crédito', 'Cartão de débito', 'Dinheiro', 'Boleto'];
+
+export const PALETTE = ['#7C8CF0', '#4FBFA0', '#E8A35C', '#E57A86', '#A78BFA', '#5FB8C9', '#D9B44A', '#D98BC6', '#8FBF6A', '#8A8F98'];
+
+export const DEFAULT_CATEGORIES = [
+  { id: 'c-alimentacao', name: 'Alimentação', kind: 'expense', color: '#E8A35C' },
+  { id: 'c-mercado', name: 'Mercado', kind: 'expense', color: '#8FBF6A' },
+  { id: 'c-transporte', name: 'Transporte', kind: 'expense', color: '#5FB8C9' },
+  { id: 'c-moradia', name: 'Moradia', kind: 'expense', color: '#7C8CF0' },
+  { id: 'c-contas', name: 'Contas', kind: 'expense', color: '#D9B44A' },
+  { id: 'c-assinaturas', name: 'Assinaturas', kind: 'expense', color: '#A78BFA' },
+  { id: 'c-saude', name: 'Saúde', kind: 'expense', color: '#E57A86' },
+  { id: 'c-educacao', name: 'Educação', kind: 'expense', color: '#4FBFA0' },
+  { id: 'c-lazer', name: 'Lazer', kind: 'expense', color: '#D98BC6' },
+  { id: 'c-compras', name: 'Compras', kind: 'expense', color: '#6FA8DC' },
+  { id: 'c-outros', name: 'Outros', kind: 'expense', color: '#8A8F98' },
+  { id: 'c-salario', name: 'Salário', kind: 'income', color: '#4CC38A' },
+  { id: 'c-freela', name: 'Freelance', kind: 'income', color: '#6FA8DC' },
+  { id: 'c-rendimentos', name: 'Rendimentos', kind: 'income', color: '#D9B44A' },
+  { id: 'c-outras-receitas', name: 'Outras receitas', kind: 'income', color: '#8A8F98' }
+];
+
+/* Cores da v1 → paleta refinada da v2 (só migra cores que o usuário não alterou). */
+const LEGACY_COLORS = {
+  'c-alimentacao': '#ff8a3d', 'c-mercado': '#8bc34a', 'c-transporte': '#29c5d6', 'c-moradia': '#5b8cff',
+  'c-contas': '#f2c94c', 'c-assinaturas': '#b07cff', 'c-saude': '#e85d75', 'c-educacao': '#34c78a',
+  'c-lazer': '#ff6bcb', 'c-compras': '#29c5d6', 'c-outros': '#a0a4b8', 'c-salario': '#34c78a',
+  'c-freela': '#5b8cff', 'c-rendimentos': '#f2c94c', 'c-outras-receitas': '#a0a4b8'
+};
+function migrateColors(categories) {
+  let changed = false;
+  const next = categories.map((c) => {
+    const def = DEFAULT_CATEGORIES.find((d) => d.id === c.id);
+    if (def && LEGACY_COLORS[c.id] && c.color.toLowerCase() === LEGACY_COLORS[c.id]) { changed = true; return { ...c, color: def.color }; }
+    return c;
+  });
+  return { next, changed };
+}
+
+const DEFAULT_SETTINGS = { initialBalance: 0, theme: 'dark', lastBackup: null };
+
+/** Cartão padrão: compras com a forma de pagamento "Cartão de crédito" entram na fatura. */
+export const DEFAULT_CARDS = [{ id: 'card-nubank', name: 'Nubank', method: 'Cartão de crédito', closingDay: 18, dueDay: 25 }];
+
+export const state = {
+  transactions: [],
+  subscriptions: [],
+  categories: [],
+  methods: [],
+  cards: [],
+  settings: { ...DEFAULT_SETTINGS }
+};
+
+/* ---------- Eventos ---------- */
+const listeners = new Set();
+export const onChange = (fn) => listeners.add(fn);
+const emit = () => listeners.forEach((fn) => fn());
+
+const saveMeta = (key) => db.put('meta', { key, value: state[key] });
+
+/* ---------- Carga inicial ---------- */
+export async function load() {
+  const [transactions, subscriptions, meta] = await Promise.all([
+    db.getAll('transactions'), db.getAll('subscriptions'), db.getAll('meta')
+  ]);
+  const m = Object.fromEntries(meta.map((x) => [x.key, x.value]));
+  state.transactions = transactions;
+  state.subscriptions = subscriptions;
+  state.categories = Array.isArray(m.categories) ? m.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  state.methods = Array.isArray(m.methods) ? m.methods : [...DEFAULT_METHODS];
+  state.settings = { ...DEFAULT_SETTINGS, ...(m.settings || {}) };
+  state.cards = Array.isArray(m.cards) ? m.cards : DEFAULT_CARDS.map((c) => ({ ...c }));
+  if (!m.cards) await saveMeta('cards');
+  const migrated = migrateColors(state.categories);
+  state.categories = migrated.next;
+  if (!m.categories || migrated.changed) await saveMeta('categories');
+  if (!m.methods) await saveMeta('methods');
+  if (!m.settings) await saveMeta('settings');
+  return processSubscriptions();
+}
+
+/* ---------- Configurações, categorias e formas de pagamento ---------- */
+export async function updateSettings(patch) {
+  state.settings = { ...state.settings, ...patch };
+  await saveMeta('settings');
+  emit();
+}
+
+export async function addCategory(name, kind) {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('Informe um nome.');
+  const exists = state.categories.find((c) => c.kind === kind && normalize(c.name) === normalize(trimmed));
+  if (exists) return exists;
+  const used = state.categories.length;
+  const cat = { id: `c-${uid()}`, name: trimmed, kind, color: PALETTE[used % PALETTE.length] };
+  state.categories = [...state.categories, cat];
+  await saveMeta('categories');
+  emit();
+  return cat;
+}
+
+export async function updateCategory(id, patch) {
+  state.categories = state.categories.map((c) => (c.id === id ? { ...c, ...patch } : c));
+  await saveMeta('categories');
+  emit();
+}
+
+export async function deleteCategory(id) {
+  state.categories = state.categories.filter((c) => c.id !== id);
+  await saveMeta('categories');
+  emit();
+}
+
+export const categoryUsage = (id) =>
+  state.transactions.filter((t) => t.categoryId === id).length + state.subscriptions.filter((s) => s.categoryId === id).length;
+
+export async function addMethod(name) {
+  const trimmed = name.trim();
+  if (!trimmed || state.methods.some((m) => normalize(m) === normalize(trimmed))) return;
+  state.methods = [...state.methods, trimmed];
+  await saveMeta('methods');
+  emit();
+}
+
+export async function deleteMethod(name) {
+  state.methods = state.methods.filter((m) => m !== name);
+  await saveMeta('methods');
+  emit();
+}
+
+export function catById(id) {
+  return state.categories.find((c) => c.id === id) || { id: null, name: 'Sem categoria', color: '#8A8F98', kind: 'expense' };
+}
+export const categoriesOf = (kind) => state.categories.filter((c) => c.kind === kind);
+
+/* ---------- Cartões de crédito e faturas ---------- */
+const clampDay = (n) => Math.max(1, Math.min(31, Math.floor(Number(n) || 1)));
+
+export async function saveCard(data) {
+  const card = {
+    id: data.id || `card-${uid()}`,
+    name: String(data.name || '').trim() || 'Cartão',
+    method: data.method,
+    closingDay: clampDay(data.closingDay),
+    dueDay: clampDay(data.dueDay)
+  };
+  if (!card.method) throw new Error('Escolha a forma de pagamento ligada ao cartão.');
+  const clash = state.cards.find((c) => c.id !== card.id && c.method === card.method);
+  if (clash) throw new Error(`"${card.method}" já está ligada ao cartão ${clash.name}.`);
+  state.cards = state.cards.some((c) => c.id === card.id)
+    ? state.cards.map((c) => (c.id === card.id ? card : c))
+    : [...state.cards, card];
+  await saveMeta('cards');
+  emit();
+  return card;
+}
+
+export async function deleteCard(id) {
+  state.cards = state.cards.filter((c) => c.id !== id);
+  await saveMeta('cards');
+  emit();
+}
+
+export const cardForMethod = (method) => (method ? state.cards.find((c) => c.method === method) || null : null);
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const daysIn = (y, m) => new Date(y, m, 0).getDate();
+const ymd = (y, m, d) => `${y}-${pad2(m)}-${pad2(Math.min(d, daysIn(y, m)))}`;
+const nextMonth = (y, m) => (m === 12 ? [y + 1, 1] : [y, m + 1]);
+
+/**
+ * Fatura em que cai uma compra feita em `iso`.
+ * Compras a partir do dia de fechamento (inclusive) vão para a fatura seguinte.
+ * Retorna { closeDate, dueDate } — o vencimento identifica a fatura.
+ */
+export function invoiceFor(card, iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  let [cy, cm] = [y, m];
+  if (d >= Math.min(card.closingDay, daysIn(y, m))) [cy, cm] = nextMonth(y, m);
+  const closeDate = ymd(cy, cm, card.closingDay);
+  let [dy, dm] = [cy, cm];
+  if (card.dueDay <= card.closingDay) [dy, dm] = nextMonth(cy, cm);
+  return { closeDate, dueDate: ymd(dy, dm, card.dueDay) };
+}
+
+/** Data em que o lançamento mexe no saldo: compras no cartão contam no vencimento da fatura. */
+export function cashDate(t) {
+  const card = cardForMethod(t.method);
+  return card ? invoiceFor(card, t.date).dueDate : t.date;
+}
+
+/** Todas as faturas de um cartão (agrupadas pelo vencimento), em ordem cronológica. */
+export function cardInvoices(card) {
+  const map = new Map();
+  for (const t of state.transactions) {
+    if (t.method !== card.method) continue;
+    const inv = invoiceFor(card, t.date);
+    if (!map.has(inv.dueDate)) map.set(inv.dueDate, { ...inv, total: 0, items: [] });
+    const entry = map.get(inv.dueDate);
+    entry.total += t.type === 'income' ? -t.amount : t.amount;
+    entry.items.push(t);
+  }
+  // Garante que a fatura aberta (de hoje) exista mesmo sem compras.
+  const open = invoiceFor(card, todayISO());
+  if (!map.has(open.dueDate)) map.set(open.dueDate, { ...open, total: 0, items: [] });
+  return [...map.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+/** Situação de uma fatura em relação a hoje. */
+export function invoiceStatus(inv, today = todayISO()) {
+  if (today < inv.closeDate) return 'open';
+  if (today <= inv.dueDate) return 'closed';
+  return 'paid';
+}
+
+/** Resumo para o Início: fatura fechada a pagar (se houver) e a fatura aberta atual. */
+export function cardSummary(card) {
+  const today = todayISO();
+  const invoices = cardInvoices(card);
+  const open = invoices.find((i) => i.dueDate === invoiceFor(card, today).dueDate);
+  const closed = invoices.find((i) => invoiceStatus(i, today) === 'closed') || null;
+  const future = invoices.filter((i) => i.dueDate > open.dueDate);
+  return { open, closed, future, invoices };
+}
+
+/* ---------- Parcelamentos ---------- */
+
+/** Compras parceladas agrupadas, com progresso calculado pela data em que cada parcela é paga. */
+export function installmentPlans() {
+  const today = todayISO();
+  const groups = new Map();
+  for (const t of state.transactions) {
+    if (!t.installment) continue;
+    if (!groups.has(t.installment.group)) groups.set(t.installment.group, []);
+    groups.get(t.installment.group).push(t);
+  }
+  return [...groups.values()].map((items) => {
+    items.sort((a, b) => a.installment.n - b.installment.n);
+    const first = items[0];
+    const total = first.installment.total;
+    const skipped = first.installment.n - 1; // parcelas anteriores ao cadastro (já pagas)
+    const withCash = items.map((t) => ({ t, cash: cashDate(t) }));
+    const paidItems = withCash.filter((x) => x.cash <= today);
+    const pending = withCash.filter((x) => x.cash > today);
+    const paidCount = skipped + paidItems.length;
+    return {
+      group: first.installment.group,
+      description: first.description || catById(first.categoryId).name,
+      categoryId: first.categoryId,
+      method: first.method,
+      type: first.type,
+      total,
+      paidCount,
+      totalAmount: first.installment.totalAmount || items.reduce((a, t) => a + t.amount, 0),
+      perInstallment: items[items.length - 1].amount,
+      remaining: pending.reduce((a, x) => a + x.t.amount, 0),
+      next: pending[0] || null,
+      lastCash: withCash[withCash.length - 1].cash,
+      purchaseDate: addMonths(first.date, -(first.installment.n - 1), Number(first.date.slice(8, 10))),
+      items,
+      done: pending.length === 0
+    };
+  }).sort((a, b) => (a.done - b.done) || (a.next?.cash || a.lastCash).localeCompare(b.next?.cash || b.lastCash));
+}
+
+/** Quanto as parcelas pendentes comprometem em cada um dos próximos meses (pela data de pagamento). */
+export function installmentCommitment(months = 6) {
+  const today = todayISO();
+  const startKey = monthKey(today);
+  const out = [];
+  for (let i = 0; i < months; i++) out.push({ key: shiftMonthKey(startKey, i), total: 0 });
+  for (const t of state.transactions) {
+    if (!t.installment || t.type !== 'expense') continue;
+    const cash = cashDate(t);
+    if (cash <= today) continue;
+    const slot = out.find((o) => o.key === monthKey(cash));
+    if (slot) slot.total += t.amount;
+  }
+  return out;
+}
+
+/* ---------- Lançamentos ---------- */
+
+/**
+ * Cria um lançamento. Para compras parceladas (installments > 1) gera uma parcela por mês.
+ * - amountMode "total": o valor informado é o total da compra; "each": é o valor de cada parcela.
+ * - startAt: número da parcela atual. Para uma compra que já está em andamento (ex.: 5/12),
+ *   só são criadas as parcelas de 5 a 12 — as anteriores já estão refletidas no saldo inicial.
+ *   A data informada é sempre a data original da compra (parcela 1).
+ * O resto da divisão em centavos vai para a 1ª parcela, para a soma bater com o total.
+ */
+export async function addTransaction({
+  type, amount, date, description, categoryId, method,
+  installments = 1, startAt = 1, amountMode = 'total', subscriptionId = null
+}) {
+  if (!(amount > 0)) throw new Error('Informe um valor maior que zero.');
+  const n = Math.max(1, Math.min(72, Math.floor(installments)));
+  const createdAt = Date.now();
+  const items = [];
+  if (n === 1) {
+    items.push({ id: uid(), type, amount, date, description: description.trim(), categoryId, method, installment: null, subscriptionId, createdAt });
+  } else {
+    const first = Math.max(1, Math.min(n, Math.floor(startAt))) - 1;
+    const total = amountMode === 'each' ? amount * n : amount;
+    const group = uid();
+    const base = Math.floor(total / n);
+    const remainder = total - base * n;
+    const anchor = Number(date.slice(8, 10));
+    for (let i = first; i < n; i++) {
+      items.push({
+        id: uid(), type, amount: base + (i === 0 ? remainder : 0), date: addMonths(date, i, anchor),
+        description: description.trim(), categoryId, method,
+        installment: { group, n: i + 1, total: n, totalAmount: total }, subscriptionId, createdAt
+      });
+    }
+  }
+  await db.putMany('transactions', items);
+  state.transactions = [...state.transactions, ...items];
+  emit();
+  return items;
+}
+
+export async function updateTransaction(id, patch) {
+  const current = state.transactions.find((t) => t.id === id);
+  if (!current) return;
+  const updated = { ...current, ...patch, description: (patch.description ?? current.description).trim() };
+  await db.put('transactions', updated);
+  state.transactions = state.transactions.map((t) => (t.id === id ? updated : t));
+  emit();
+}
+
+export async function deleteTransaction(id) {
+  const t = state.transactions.find((x) => x.id === id);
+  await db.delete('transactions', id);
+  state.transactions = state.transactions.filter((x) => x.id !== id);
+  // Apagar um reembolso volta a pessoa para "a receber" na cobrança original.
+  if (t?.reimbursement) await setPersonStatus(t.reimbursement.chargeId, t.reimbursement.personId, null, null);
+  emit();
+}
+
+export async function deleteInstallmentGroup(group) {
+  const ids = state.transactions.filter((t) => t.installment?.group === group).map((t) => t.id);
+  await db.deleteMany('transactions', ids);
+  state.transactions = state.transactions.filter((t) => !ids.includes(t.id));
+  emit();
+}
+
+/* ---------- Assinaturas ---------- */
+export async function saveSubscription(data) {
+  const existing = data.id ? state.subscriptions.find((s) => s.id === data.id) : null;
+  const sub = {
+    id: existing?.id || uid(),
+    name: data.name.trim(),
+    amount: data.amount,
+    cycle: data.cycle === 'yearly' ? 'yearly' : 'monthly',
+    nextDate: data.nextDate,
+    anchorDay: Number(data.nextDate.slice(8, 10)),
+    categoryId: data.categoryId,
+    method: data.method,
+    active: data.active !== false,
+    autoPost: data.autoPost !== false,
+    notes: (data.notes || '').trim(),
+    split: normalizeSplit(data.split),
+    logo: typeof data.logo === 'string' && data.logo.startsWith('data:image/') ? data.logo : null,
+    createdAt: existing?.createdAt || Date.now()
+  };
+  if (!sub.name) throw new Error('Informe o nome do serviço.');
+  if (!(sub.amount > 0)) throw new Error('Informe um valor maior que zero.');
+  const others = sub.split.reduce((a, p) => a + p.amount, 0);
+  if (others > sub.amount) throw new Error('A soma das partes das outras pessoas passa do valor da assinatura.');
+  await db.put('subscriptions', sub);
+  // Opcional: aplica a divisão também à última cobrança já lançada (ex.: a deste mês).
+  if (data.applyToCharge) {
+    const charge = state.transactions.find((t) => t.id === data.applyToCharge);
+    if (charge) await setChargeSplit(charge, sub.split);
+  }
+  state.subscriptions = existing
+    ? state.subscriptions.map((s) => (s.id === sub.id ? sub : s))
+    : [...state.subscriptions, sub];
+  await processSubscriptions();
+  emit();
+  return sub;
+}
+
+export async function deleteSubscription(id) {
+  await db.delete('subscriptions', id);
+  state.subscriptions = state.subscriptions.filter((s) => s.id !== id);
+  emit();
+}
+
+const nextCycleDate = (sub) => addMonths(sub.nextDate, sub.cycle === 'yearly' ? 12 : 1, sub.anchorDay);
+
+/** Registra a cobrança atual como despesa e avança a próxima data de renovação. */
+export async function paySubscription(id, { silent = false } = {}) {
+  const sub = state.subscriptions.find((s) => s.id === id);
+  if (!sub) return;
+  const tx = {
+    id: uid(), type: 'expense', amount: sub.amount, date: sub.nextDate, description: sub.name,
+    categoryId: sub.categoryId, method: sub.method, installment: null, subscriptionId: sub.id, createdAt: Date.now(),
+    split: splitForCharge(sub.split)
+  };
+  const updated = { ...sub, nextDate: nextCycleDate(sub) };
+  await db.put('transactions', tx);
+  await db.put('subscriptions', updated);
+  state.transactions = [...state.transactions, tx];
+  state.subscriptions = state.subscriptions.map((s) => (s.id === id ? updated : s));
+  if (!silent) emit();
+}
+
+/* ---------- Assinaturas divididas ---------- */
+
+/** Limpa a lista de pessoas: nome obrigatório, valor em centavos ≥ 0. */
+function normalizeSplit(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((p) => ({ id: p.id || `p-${uid()}`, name: String(p.name || '').trim(), amount: Math.max(0, Math.round(Number(p.amount) || 0)) }))
+    .filter((p) => p.name);
+}
+
+const splitForCharge = (split) => (split && split.length
+  ? { people: split.map((p) => ({ id: p.id, name: p.name, amount: p.amount, receivedAt: null, reimbursementId: null })) }
+  : null);
+
+/** Logo (imagem) da assinatura, se houver — usada no lugar da inicial em todo o app. */
+export const subLogo = (id) => (id ? state.subscriptions.find((s) => s.id === id)?.logo || null : null);
+
+/** Quanto da assinatura é realmente seu (valor total − partes das outras pessoas). */
+export const myShare = (sub) => sub.amount - (sub.split || []).reduce((a, p) => a + p.amount, 0);
+
+/** Última cobrança lançada da assinatura (para aplicar a divisão retroativamente). */
+export function lastCharge(subId) {
+  return state.transactions
+    .filter((t) => t.subscriptionId === subId && t.type === 'expense')
+    .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+}
+
+async function setChargeSplit(charge, split) {
+  // Mantém quem já pagou; recalcula o restante.
+  const prev = charge.split?.people || [];
+  const people = (split || []).map((p) => {
+    const old = prev.find((o) => o.id === p.id);
+    return old && old.receivedAt ? { ...old, name: p.name } : { id: p.id, name: p.name, amount: p.amount, receivedAt: null, reimbursementId: null };
+  });
+  const updated = { ...charge, split: people.length ? { people } : null };
+  await db.put('transactions', updated);
+  state.transactions = state.transactions.map((t) => (t.id === charge.id ? updated : t));
+}
+
+async function setPersonStatus(chargeId, personId, receivedAt, reimbursementId) {
+  const charge = state.transactions.find((t) => t.id === chargeId);
+  if (!charge?.split) return;
+  const updated = {
+    ...charge,
+    split: { people: charge.split.people.map((p) => (p.id === personId ? { ...p, receivedAt, reimbursementId } : p)) }
+  };
+  await db.put('transactions', updated);
+  state.transactions = state.transactions.map((t) => (t.id === chargeId ? updated : t));
+}
+
+/**
+ * Marca que uma pessoa pagou sua parte: cria uma entrada (reembolso) no saldo
+ * e abate o valor das despesas da categoria da assinatura.
+ */
+export async function receiveShare(chargeId, personId, { date = todayISO(), method = 'Pix' } = {}) {
+  const charge = state.transactions.find((t) => t.id === chargeId);
+  const person = charge?.split?.people.find((p) => p.id === personId);
+  if (!person || person.receivedAt) return;
+  const tx = {
+    id: uid(), type: 'income', amount: person.amount, date,
+    description: `${charge.description} — ${person.name}`,
+    categoryId: charge.categoryId, method, installment: null, subscriptionId: charge.subscriptionId,
+    reimbursement: { chargeId, personId, name: person.name }, createdAt: Date.now()
+  };
+  await db.put('transactions', tx);
+  state.transactions = [...state.transactions, tx];
+  await setPersonStatus(chargeId, personId, date, tx.id);
+  emit();
+}
+
+/** Desfaz o recebimento (apaga o reembolso e volta a pessoa para pendente). */
+export async function undoShare(chargeId, personId) {
+  const charge = state.transactions.find((t) => t.id === chargeId);
+  const person = charge?.split?.people.find((p) => p.id === personId);
+  if (!person) return;
+  if (person.reimbursementId) {
+    await db.delete('transactions', person.reimbursementId);
+    state.transactions = state.transactions.filter((t) => t.id !== person.reimbursementId);
+  }
+  await setPersonStatus(chargeId, personId, null, null);
+  emit();
+}
+
+/** Cobranças divididas com alguém ainda pendente, da mais recente para a mais antiga. */
+export function pendingShares() {
+  return state.transactions
+    .filter((t) => t.split?.people?.some((p) => !p.receivedAt))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((charge) => {
+      const people = charge.split.people;
+      const pending = people.filter((p) => !p.receivedAt);
+      return {
+        charge,
+        people,
+        pending,
+        pendingAmount: pending.reduce((a, p) => a + p.amount, 0),
+        mine: charge.amount - people.reduce((a, p) => a + p.amount, 0)
+      };
+    });
+}
+
+/** Nomes já usados em divisões, para sugerir ao digitar. */
+export function knownPeople() {
+  const names = new Set();
+  state.subscriptions.forEach((s) => (s.split || []).forEach((p) => names.add(p.name)));
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** Pula a cobrança atual sem gerar despesa (ex.: mês gratuito). */
+export async function skipSubscriptionCycle(id) {
+  const sub = state.subscriptions.find((s) => s.id === id);
+  if (!sub) return;
+  const updated = { ...sub, nextDate: nextCycleDate(sub) };
+  await db.put('subscriptions', updated);
+  state.subscriptions = state.subscriptions.map((s) => (s.id === id ? updated : s));
+  emit();
+}
+
+/** Lança automaticamente as cobranças vencidas das assinaturas com "lançamento automático". */
+export async function processSubscriptions() {
+  const today = todayISO();
+  let posted = 0;
+  for (const sub of [...state.subscriptions]) {
+    if (!sub.active || !sub.autoPost) continue;
+    let guard = 0;
+    let current = state.subscriptions.find((s) => s.id === sub.id);
+    while (current && current.nextDate <= today && guard < 120) {
+      await paySubscription(current.id, { silent: true });
+      current = state.subscriptions.find((s) => s.id === sub.id);
+      posted++;
+      guard++;
+    }
+  }
+  if (posted) emit();
+  return posted;
+}
+
+/* ---------- Cálculos ---------- */
+const signed = (t) => (t.type === 'income' ? t.amount : -t.amount);
+
+export function currentBalance() {
+  const today = todayISO();
+  return state.transactions.reduce((acc, t) => (cashDate(t) <= today ? acc + signed(t) : acc), state.settings.initialBalance || 0);
+}
+
+export function monthTotals(key) {
+  let income = 0;
+  let expense = 0;
+  for (const t of state.transactions) {
+    if (monthKey(t.date) !== key) continue;
+    if (t.reimbursement) expense -= t.amount; // reembolso reduz o seu gasto real
+    else if (t.type === 'income') income += t.amount;
+    else expense += t.amount;
+  }
+  expense = Math.max(0, expense);
+  return { income, expense, net: income - expense };
+}
+
+export function expensesByCategory(key) {
+  const map = new Map();
+  for (const t of state.transactions) {
+    if (monthKey(t.date) !== key) continue;
+    if (t.reimbursement) map.set(t.categoryId, (map.get(t.categoryId) || 0) - t.amount);
+    else if (t.type === 'expense') map.set(t.categoryId, (map.get(t.categoryId) || 0) + t.amount);
+  }
+  for (const [k, v] of map) if (v <= 0) map.delete(k);
+  return [...map.entries()]
+    .map(([categoryId, total]) => ({ category: catById(categoryId), total }))
+    .sort((a, b) => b.total - a.total);
+}
+
+export function monthlyHistory(endKey, months = 6) {
+  const out = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const key = shiftMonthKey(endKey, -i);
+    out.push({ key, ...monthTotals(key) });
+  }
+  return out;
+}
+
+export const activeSubscriptions = () => state.subscriptions.filter((s) => s.active);
+
+/** Custo mensal equivalente (anuais divididas por 12). */
+export const subscriptionsMonthlyEquivalent = ({ mine = false } = {}) =>
+  activeSubscriptions().reduce((acc, s) => {
+    const v = mine ? myShare(s) : s.amount;
+    return acc + (s.cycle === 'yearly' ? Math.round(v / 12) : v);
+  }, 0);
+
+export const subscriptionsYearlyTotal = ({ mine = false } = {}) =>
+  activeSubscriptions().reduce((acc, s) => {
+    const v = mine ? myShare(s) : s.amount;
+    return acc + (s.cycle === 'yearly' ? v : v * 12);
+  }, 0);
+
+/** Valor efetivamente cobrado no mês informado (mensais + anuais que renovam nesse mês). */
+export function subscriptionsChargedInMonth(key = currentMonthKey()) {
+  const month = key.slice(5, 7);
+  return activeSubscriptions()
+    .filter((s) => s.cycle === 'monthly' || s.nextDate.slice(5, 7) === month)
+    .reduce((acc, s) => acc + s.amount, 0);
+}
+
+export const upcomingSubscriptions = () =>
+  activeSubscriptions().slice().sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+
+/* ---------- Backup ---------- */
+export function snapshot() {
+  return {
+    transactions: state.transactions,
+    subscriptions: state.subscriptions,
+    categories: state.categories,
+    methods: state.methods,
+    cards: state.cards,
+    settings: state.settings
+  };
+}
+
+export async function replaceAll(data) {
+  const next = {
+    transactions: Array.isArray(data.transactions) ? data.transactions : [],
+    subscriptions: Array.isArray(data.subscriptions) ? data.subscriptions : [],
+    categories: Array.isArray(data.categories) && data.categories.length ? data.categories : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    methods: Array.isArray(data.methods) && data.methods.length ? data.methods : [...DEFAULT_METHODS],
+    cards: Array.isArray(data.cards) ? data.cards : DEFAULT_CARDS.map((c) => ({ ...c })),
+    settings: { ...DEFAULT_SETTINGS, ...(data.settings || {}) }
+  };
+  await db.replaceAll({
+    transactions: next.transactions,
+    subscriptions: next.subscriptions,
+    meta: [
+      { key: 'categories', value: next.categories },
+      { key: 'methods', value: next.methods },
+      { key: 'cards', value: next.cards },
+      { key: 'settings', value: next.settings }
+    ]
+  });
+  Object.assign(state, next);
+  emit();
+}
+
+export async function appendRecords({ transactions = [], subscriptions = [] }) {
+  if (transactions.length) await db.putMany('transactions', transactions);
+  if (subscriptions.length) await db.putMany('subscriptions', subscriptions);
+  state.transactions = [...state.transactions, ...transactions];
+  state.subscriptions = [...state.subscriptions, ...subscriptions];
+  emit();
+}
+
+export async function wipeAll() {
+  await db.clearAll();
+  state.transactions = [];
+  state.subscriptions = [];
+  state.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  state.methods = [...DEFAULT_METHODS];
+  state.cards = DEFAULT_CARDS.map((c) => ({ ...c }));
+  state.settings = { ...DEFAULT_SETTINGS };
+  await Promise.all([saveMeta('categories'), saveMeta('methods'), saveMeta('cards'), saveMeta('settings')]);
+  emit();
+}
