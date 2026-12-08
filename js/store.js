@@ -85,6 +85,7 @@ export async function load() {
   if (!m.methods) await saveMeta('methods');
   if (!m.settings) await saveMeta('settings');
   await migrateLogos();
+  await migrateInstallmentDates();
   return processSubscriptions();
 }
 
@@ -190,6 +191,15 @@ export function invoiceFor(card, iso) {
   let [dy, dm] = [cy, cm];
   if (card.dueDay <= card.closingDay) [dy, dm] = nextMonth(cy, cm);
   return { closeDate, dueDate: ymd(dy, dm, card.dueDay) };
+}
+
+/**
+ * Primeiro dia da fatura em que cai uma data: o dia do fechamento anterior.
+ * (Compras a partir do fechamento já vão para a fatura seguinte, então essa data pertence à mesma fatura.)
+ */
+export function invoiceStartDate(card, iso) {
+  const { closeDate } = invoiceFor(card, iso);
+  return addMonths(closeDate, -1, card.closingDay);
 }
 
 /** Data em que o lançamento mexe no saldo: compras no cartão contam no vencimento da fatura. */
@@ -315,9 +325,13 @@ export async function addTransaction({
     const base = Math.floor(total / n);
     const remainder = total - base * n;
     const anchor = Number(date.slice(8, 10));
+    const card = type === 'expense' ? cardForMethod(method) : null;
     for (let i = first; i < n; i++) {
+      const monthly = addMonths(date, i, anchor);
       items.push({
-        id: uid(), type, amount: base + (i === 0 ? remainder : 0), date: addMonths(date, i, anchor),
+        id: uid(), type, amount: base + (i === 0 ? remainder : 0),
+        // No cartão, da 2ª parcela em diante a cobrança entra quando a fatura abre (como no Nubank).
+        date: card && i > 0 ? invoiceStartDate(card, monthly) : monthly,
         description: description.trim(), categoryId, method,
         installment: { group, n: i + 1, total: n, totalAmount: total }, subscriptionId, createdAt
       });
@@ -446,6 +460,28 @@ async function migrateLogos() {
     } catch { /* mantém a logo original se não conseguir processar */ }
   }
   state.settings = { ...state.settings, logosV2: true };
+  await saveMeta('settings');
+}
+
+/**
+ * Parcelas no cartão lançadas antes desta versão ficavam no dia da compra original.
+ * Uma única vez, movemos as parcelas a partir da 2ª para o início da própria fatura (a fatura não muda).
+ */
+async function migrateInstallmentDates() {
+  if (state.settings.installmentsV2) return;
+  const changed = [];
+  state.transactions = state.transactions.map((t) => {
+    if (!t.installment || t.installment.n < 2 || t.type !== 'expense') return t;
+    const card = cardForMethod(t.method);
+    if (!card) return t;
+    const start = invoiceStartDate(card, t.date);
+    if (start === t.date) return t;
+    const updated = { ...t, date: start };
+    changed.push(updated);
+    return updated;
+  });
+  if (changed.length) await db.putMany('transactions', changed);
+  state.settings = { ...state.settings, installmentsV2: true };
   await saveMeta('settings');
 }
 
@@ -754,6 +790,7 @@ export async function replaceAll(data) {
   });
   Object.assign(state, next);
   await migrateLogos();
+  await migrateInstallmentDates();
   emit();
 }
 
