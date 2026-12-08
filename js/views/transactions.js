@@ -1,5 +1,5 @@
 /* Lista de lançamentos com filtros por período, tipo, categoria, forma de pagamento e busca. */
-import { state, catById, subLogo, cashEffect, myPart, othersPart, undoShare, cardForMethod, invoiceFor } from '../store.js';
+import { state, catById, subLogo, cashEffect, myPart, othersPart, undoShare, cardForMethod, invoiceFor, cardInvoices, invoiceStatus } from '../store.js';
 import {
   fmt, escapeHTML, todayISO, addMonths, dateBR, currentMonthKey, shiftMonthKey, monthLabel, monthKey, dayLabel, normalize
 } from '../utils.js';
@@ -8,7 +8,9 @@ import { emptyState, avatar, catAvatar, toast } from '../ui.js';
 import { icon } from '../icons.js';
 
 const filters = {
-  period: 'month', // month | 30d | year | all | custom
+  period: 'month', // month | invoice | year | all | custom
+  cardId: null,
+  invoiceDue: null,
   month: currentMonthKey(),
   from: addMonths(todayISO(), -1),
   to: todayISO(),
@@ -19,13 +21,29 @@ const filters = {
   open: false
 };
 
-function inPeriod(date) {
+/* ---------- Fatura selecionada ---------- */
+function currentCard() {
+  return state.cards.find((c) => c.id === filters.cardId) || state.cards[0] || null;
+}
+function invoiceContext() {
+  const card = currentCard();
+  if (!card) return null;
+  const invoices = cardInvoices(card);
+  const today = todayISO();
+  const openDue = invoiceFor(card, today).dueDate;
+  const defaultDue = (invoices.find((i) => invoiceStatus(i, today) === 'closed') || invoices.find((i) => i.dueDate === openDue)).dueDate;
+  if (!filters.invoiceDue || !invoices.some((i) => i.dueDate === filters.invoiceDue)) filters.invoiceDue = defaultDue;
+  const idx = invoices.findIndex((i) => i.dueDate === filters.invoiceDue);
+  return { card, invoices, idx, inv: invoices[idx], defaultDue, today };
+}
+
+function inPeriod(t) {
+  const date = t.date;
   switch (filters.period) {
     case 'month': return monthKey(date) === filters.month;
-    case '30d': {
-      const today = todayISO();
-      const start = addMonths(today, -1);
-      return date >= start && date <= today;
+    case 'invoice': {
+      const card = currentCard();
+      return Boolean(card) && t.method === card.method && invoiceFor(card, date).dueDate === filters.invoiceDue;
     }
     case 'year': return date.slice(0, 4) === filters.month.slice(0, 4);
     case 'custom': return (!filters.from || date >= filters.from) && (!filters.to || date <= filters.to);
@@ -33,13 +51,13 @@ function inPeriod(date) {
   }
 }
 
-function filtered() {
+function filtered({ ignoreCategory = false } = {}) {
   const q = normalize(filters.q);
   return state.transactions.filter((t) =>
     !t.boxId
-    && inPeriod(t.date)
+    && inPeriod(t)
     && (filters.type === 'all' || (t.type === filters.type && !(filters.type === 'income' && t.reimbursement)))
-    && (filters.categoryId === 'all' || t.categoryId === filters.categoryId)
+    && (ignoreCategory || filters.categoryId === 'all' || (filters.categoryId === 'none' ? !state.categories.some((c) => c.id === t.categoryId) : t.categoryId === filters.categoryId))
     && (filters.method === 'all' || t.method === filters.method)
     && (!q || normalize(t.description).includes(q) || normalize(catById(t.categoryId).name).includes(q))
   ).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
@@ -74,11 +92,7 @@ function filtersHTML() {
           ${cats.map((c) => option(c.id, `${c.name} (${c.kind === 'income' ? 'receita' : 'despesa'})`, filters.categoryId)).join('')}
         </select>
       </label>
-      ${filters.period === 'custom' ? `
-        <div class="grid-2">
-          <label class="field"><span class="field-label">De</span><input class="input" type="date" data-filter="from" value="${filters.from}"></label>
-          <label class="field"><span class="field-label">Até</span><input class="input" type="date" data-filter="to" value="${filters.to}"></label>
-        </div>` : ''}
+
       ${activeFilterCount() ? '<button type="button" class="btn ghost block" data-clear>Limpar filtros</button>' : ''}
     </div>`;
 }
@@ -128,16 +142,85 @@ function listHTML(items) {
   }).join('');
 }
 
+/** Gastos por categoria do período (sua parte), com chips que filtram a lista. */
+function categoryBreakdownHTML(baseItems) {
+  const map = new Map();
+  for (const t of baseItems) {
+    if (t.type !== 'expense') continue;
+    const v = myPart(t);
+    if (v > 0) map.set(t.categoryId, (map.get(t.categoryId) || 0) + v);
+  }
+  const rows = [...map.entries()].map(([id, total]) => { const cat = catById(id); return { cat, id: cat.id ?? 'none', total }; }).sort((a, b) => b.total - a.total);
+  if (!rows.length) return '';
+  const sum = rows.reduce((a, r) => a + r.total, 0);
+  const active = filters.categoryId;
+  return `
+    <section class="panel cat-breakdown">
+      <div class="cat-head">
+        <span class="label">Gastos por categoria</span>
+        ${active !== 'all' ? '<button type="button" class="section-link" data-cat-filter="all">Ver todas</button>' : `<span class="meta num">${fmt(sum)}</span>`}
+      </div>
+      <div class="stack-bar" role="img" aria-label="Distribuição dos gastos por categoria">
+        ${rows.map((r) => `<span style="flex:${r.total};--c:${escapeHTML(r.cat.color)}" class="${active !== 'all' && active !== r.id ? 'dim' : ''}"></span>`).join('')}
+      </div>
+      <div class="cat-chips" role="group" aria-label="Filtrar por categoria">
+        ${rows.map((r) => `
+          <button type="button" class="cat-chip${active === r.id ? ' active' : ''}${active !== 'all' && active !== r.id ? ' dim' : ''}" data-cat-filter="${escapeHTML(r.id)}" style="--c:${escapeHTML(r.cat.color)}" aria-pressed="${active === r.id}">
+            ${catAvatar(r.cat, 'sm')}
+            <span class="cat-chip-text"><span class="cat-chip-name">${escapeHTML(r.cat.name)}</span><span class="cat-chip-val num">${fmt(r.total)} · ${((r.total / sum) * 100).toFixed(0)}%</span></span>
+          </button>`).join('')}
+      </div>
+    </section>`;
+}
+
+/** Cabeçalho do período: navegação de mês/ano, fatura ou intervalo de datas. */
+function periodHeaderHTML(ctx) {
+  if (filters.period === 'month' || filters.period === 'year') {
+    const label = filters.period === 'month' ? monthLabel(filters.month) : `Ano de ${filters.month.slice(0, 4)}`;
+    return `
+      <div class="period">
+        <span class="period-label">${label}</span>
+        <button type="button" class="period-btn" data-shift="-1" aria-label="Anterior">${icon('chevronLeft', 18)}</button>
+        <button type="button" class="period-btn" data-shift="1" aria-label="Próximo">${icon('chevronRight', 18)}</button>
+      </div>`;
+  }
+  if (filters.period === 'custom') {
+    return `
+      <div class="date-range">
+        <label class="field"><span class="field-label">De</span><input class="input" type="date" data-filter="from" value="${filters.from}"></label>
+        <label class="field"><span class="field-label">Até</span><input class="input" type="date" data-filter="to" value="${filters.to}"></label>
+      </div>`;
+  }
+  if (filters.period === 'invoice') {
+    if (!ctx) {
+      return `<div class="panel">${emptyState({ icon: 'card', title: 'Nenhum cartão cadastrado', text: 'Cadastre seu cartão em Ajustes → Cartões de crédito para ver os gastos por fatura.' })}</div>`;
+    }
+    const { card, invoices, idx, inv, today } = ctx;
+    const status = invoiceStatus(inv, today);
+    const pill = status === 'open' ? '<span class="pill accent">Aberta</span>' : status === 'closed' ? '<span class="pill warn">Fechada</span>' : '<span class="pill ok">Paga</span>';
+    return `
+      ${state.cards.length > 1 ? `<div class="segmented">${state.cards.map((c) =>
+        `<button type="button" class="seg${c.id === card.id ? ' active' : ''}" data-card="${escapeHTML(c.id)}">${escapeHTML(c.name)}</button>`).join('')}</div>` : ''}
+      <div class="period">
+        <span class="period-label">Fatura de ${monthLabel(monthKey(inv.dueDate)).toLowerCase()}</span>
+        <button type="button" class="period-btn" data-inv="-1" ${idx <= 0 ? 'disabled' : ''} aria-label="Fatura anterior">${icon('chevronLeft', 18)}</button>
+        <button type="button" class="period-btn" data-inv="1" ${idx >= invoices.length - 1 ? 'disabled' : ''} aria-label="Próxima fatura">${icon('chevronRight', 18)}</button>
+      </div>
+      <div class="invoice-meta">${pill}<span class="meta num">${escapeHTML(card.name)} · fecha ${dateBR(inv.closeDate).slice(0, 5)} · vence ${dateBR(inv.dueDate).slice(0, 5)}</span>${inv.dueDate !== ctx.defaultDue ? '<button type="button" class="chip-link" data-inv="current">Atual</button>' : ''}</div>`;
+  }
+  return '';
+}
+
 export function render(view) {
+  const ctx = filters.period === 'invoice' ? invoiceContext() : null;
   const items = filtered();
+  const baseItems = filters.categoryId === 'all' ? items : filtered({ ignoreCategory: true });
   // Só o que é seu: reembolsos não são receita e despesas divididas entram com a sua parte.
   const income = items.filter((t) => t.type === 'income' && !t.reimbursement).reduce((a, t) => a + t.amount, 0);
   const expense = items.filter((t) => t.type === 'expense').reduce((a, t) => a + myPart(t), 0);
   const othersTotal = items.reduce((a, t) => a + othersPart(t), 0);
   const othersPending = items.reduce((a, t) => a + (t.split?.people || []).filter((p) => !p.receivedAt).reduce((x, p) => x + p.amount, 0), 0);
   const n = activeFilterCount();
-  const periodLabel = filters.period === 'month' ? monthLabel(filters.month)
-    : filters.period === 'year' ? `Ano de ${filters.month.slice(0, 4)}` : '';
 
   view.innerHTML = `
     <div class="toolbar">
@@ -148,24 +231,27 @@ export function render(view) {
     </div>
 
     <div class="segmented scroll" role="tablist" aria-label="Período">
-      ${[['month', 'Mês'], ['30d', '30 dias'], ['year', 'Ano'], ['all', 'Tudo'], ['custom', 'Período']].map(([v, l]) =>
+      ${[['month', 'Mês'], ['invoice', 'Fatura'], ['year', 'Ano'], ['all', 'Tudo'], ['custom', 'Período']].map(([v, l]) =>
         `<button type="button" class="seg${filters.period === v ? ' active' : ''}" data-period="${v}">${l}</button>`).join('')}
     </div>
 
-    ${periodLabel ? `
-      <div class="period">
-        <span class="period-label">${periodLabel}</span>
-        <button type="button" class="period-btn" data-shift="-1" aria-label="Anterior">${icon('chevronLeft', 18)}</button>
-        <button type="button" class="period-btn" data-shift="1" aria-label="Próximo">${icon('chevronRight', 18)}</button>
-      </div>` : ''}
+    ${periodHeaderHTML(ctx)}
 
     ${filtersHTML()}
 
+    ${filters.period === 'invoice' && ctx ? `
+    <section class="panel metrics">
+      <div class="metric"><span class="label">Total da fatura</span><strong class="num">${fmt(items.reduce((a, t) => a + (t.type === 'income' ? -t.amount : t.amount), 0))}</strong></div>
+      <div class="metric"><span class="label">Sua parte</span><strong class="num">${fmt(expense)}</strong></div>
+      <div class="metric span"><div class="metric-row"><span class="label">${items.length} ${items.length === 1 ? 'compra' : 'compras'}${othersTotal ? ` · ${fmt(othersTotal)} de outras pessoas` : ''}</span><a class="section-link" href="#/cartao">Ver fatura${icon('chevronRight', 16)}</a></div></div>
+    </section>` : `
     <section class="panel metrics">
       <div class="metric"><span class="label"><i class="sem-dot pos"></i>Entradas</span><strong class="num">${fmt(income)}</strong></div>
       <div class="metric"><span class="label"><i class="sem-dot neg"></i>Saídas</span><strong class="num">${fmt(expense)}</strong></div>
       <div class="metric span"><div class="metric-row"><span class="label">Saldo do período · ${items.length} ${items.length === 1 ? 'item' : 'itens'}</span><strong class="num ${income - expense < 0 ? 'neg' : income - expense > 0 ? 'pos' : ''}">${income - expense > 0 ? '+' : ''}${fmt(income - expense)}</strong></div>${othersTotal ? `<span class="meta num others-note">${icon('users', 14)}Fora dos seus gastos: ${fmt(othersTotal)} de outras pessoas nas assinaturas divididas${othersPending ? ` · ${fmt(othersPending)} a receber` : ' · tudo recebido'}</span>` : ''}</div>
-    </section>
+    </section>`}
+
+    ${categoryBreakdownHTML(baseItems)}
 
     <div id="tx-list" class="days">${listHTML(items)}</div>`;
 
@@ -190,7 +276,22 @@ export function render(view) {
     const period = e.target.closest('[data-period]');
     if (period) {
       filters.period = period.dataset.period;
-      if (filters.period === 'custom') filters.open = true;
+      rerender();
+      return;
+    }
+    const catChip = e.target.closest('[data-cat-filter]');
+    if (catChip) {
+      const id = catChip.dataset.catFilter;
+      filters.categoryId = id === 'all' || filters.categoryId === id ? 'all' : id;
+      rerender();
+      return;
+    }
+    const cardBtn = e.target.closest('[data-card]');
+    if (cardBtn) { filters.cardId = cardBtn.dataset.card; filters.invoiceDue = null; rerender(); return; }
+    const inv = e.target.closest('[data-inv]');
+    if (inv && !inv.disabled && ctx) {
+      if (inv.dataset.inv === 'current') filters.invoiceDue = ctx.defaultDue;
+      else filters.invoiceDue = ctx.invoices[Math.max(0, Math.min(ctx.invoices.length - 1, ctx.idx + Number(inv.dataset.inv)))].dueDate;
       rerender();
       return;
     }
