@@ -1138,3 +1138,8 @@ body.scrolled .topbar-eyebrow:not(:has(.back-link)) { display: none; }
 .cat-chip-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
 .cat-chip-val { font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .cat-chip .avatar.sm { width: 30px; height: 30px; border-radius: 999px; }
+.share-item.upcoming .person { border-color: var(--line-strong); }
+.upcoming-block .mini-title { color: var(--text-2); }
+.mini-rows .pill { flex: none; }
+.mini-title.stacked { display: flex; flex-direction: column; line-height: 1.25; white-space: normal; }
+.mini-title.stacked small { font-size: 12px; font-weight: 500; color: var(--text-3); }

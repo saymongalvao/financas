@@ -554,11 +554,40 @@ export async function undoShare(chargeId, personId) {
   emit();
 }
 
-/** Cobranças divididas com alguém ainda pendente, da mais recente para a mais antiga. */
-export function pendingShares() {
+/**
+ * Janela de cobrança da parte das outras pessoas numa cobrança dividida.
+ * - No cartão: do fechamento da fatura em que a cobrança caiu até o vencimento dela (ex.: 18 a 25).
+ *   Cada cobrança pertence a uma única fatura, então nunca entra em dois ciclos.
+ * - Fora do cartão (Pix, boleto…): no mesmo ciclo de cobrança do cartão principal (ex.: 18 a 25).
+ */
+export function shareWindow(charge) {
+  const card = cardForMethod(charge.method);
+  if (card) {
+    const inv = invoiceFor(card, charge.date);
+    return { from: inv.closeDate, to: inv.dueDate, card };
+  }
+  // Fora do cartão: usa o mesmo ciclo de cobrança (fechamento → vencimento) do cartão principal.
+  const ref = state.cards[0];
+  if (ref) {
+    const inv = invoiceFor(ref, charge.date);
+    return { from: inv.closeDate, to: inv.dueDate, card: null };
+  }
+  return { from: charge.date, to: addMonths(charge.date, 0, Number(charge.date.slice(8, 10)) + 7), card: null };
+}
+
+/** upcoming = fatura ainda aberta (não cobrar ainda) · due = dentro da janela · overdue = passou do vencimento */
+export function shareStatus(charge, today = todayISO()) {
+  const w = shareWindow(charge);
+  if (today < w.from) return 'upcoming';
+  if (today <= w.to) return 'due';
+  return 'overdue';
+}
+
+/** Cobranças divididas com alguém ainda pendente, com a janela e a situação de cobrança. */
+export function pendingShares({ include = 'all' } = {}) {
+  const today = todayISO();
   return state.transactions
     .filter((t) => t.split?.people?.some((p) => !p.receivedAt))
-    .sort((a, b) => b.date.localeCompare(a.date))
     .map((charge) => {
       const people = charge.split.people;
       const pending = people.filter((p) => !p.receivedAt);
@@ -566,21 +595,27 @@ export function pendingShares() {
         charge,
         people,
         pending,
+        window: shareWindow(charge),
+        status: shareStatus(charge, today),
         pendingAmount: pending.reduce((a, p) => a + p.amount, 0),
         mine: charge.amount - people.reduce((a, p) => a + p.amount, 0)
       };
-    });
+    })
+    .filter((x) => include === 'all' || (include === 'chargeable' ? x.status !== 'upcoming' : x.status === 'upcoming'))
+    .sort((a, b) => a.window.to.localeCompare(b.window.to) || a.charge.date.localeCompare(b.charge.date));
 }
 
 /**
- * Resumo por pessoa (agrupado pelo nome): assinaturas em que ela está, quanto paga por ciclo
- * e tudo o que ainda deve, acumulando cobranças e meses em aberto.
+ * Resumo por pessoa (agrupado pelo nome): assinaturas em que ela está e quanto paga por ciclo.
+ * - pending/pendingTotal: só o que já pode ser cobrado (fatura fechada), acumulando ciclos em aberto;
+ * - upcoming/upcomingTotal: o que está na fatura aberta e só poderá ser cobrado a partir do fechamento.
  */
 export function peopleSummary() {
+  const today = todayISO();
   const map = new Map();
   const get = (name) => {
     const key = normalize(name);
-    if (!map.has(key)) map.set(key, { key, name: name.trim(), subs: [], monthly: 0, pending: [], pendingTotal: 0, receivedTotal: 0 });
+    if (!map.has(key)) map.set(key, { key, name: name.trim(), subs: [], monthly: 0, pending: [], pendingTotal: 0, upcoming: [], upcomingTotal: 0, receivedTotal: 0 });
     return map.get(key);
   };
   for (const sub of state.subscriptions) {
@@ -592,22 +627,32 @@ export function peopleSummary() {
     }
   }
   for (const t of state.transactions) {
-    for (const p of t.split?.people || []) {
+    if (!t.split?.people?.length) continue;
+    const window = shareWindow(t);
+    const status = shareStatus(t, today);
+    for (const p of t.split.people) {
       const entry = get(p.name);
-      if (p.receivedAt) entry.receivedTotal += p.amount;
-      else {
-        entry.pending.push({ charge: t, person: p });
-        entry.pendingTotal += p.amount;
-      }
+      if (p.receivedAt) { entry.receivedTotal += p.amount; continue; }
+      const item = { charge: t, person: p, window, status };
+      if (status === 'upcoming') { entry.upcoming.push(item); entry.upcomingTotal += p.amount; }
+      else { entry.pending.push(item); entry.pendingTotal += p.amount; }
     }
   }
+  const byWindow = (a, b) => a.window.to.localeCompare(b.window.to) || a.charge.date.localeCompare(b.charge.date);
   return [...map.values()]
-    .map((e) => ({ ...e, pending: e.pending.sort((a, b) => a.charge.date.localeCompare(b.charge.date)) }))
-    .filter((e) => e.subs.length || e.pending.length)
-    .sort((a, b) => b.pendingTotal - a.pendingTotal || a.name.localeCompare(b.name));
+    .map((e) => ({
+      ...e,
+      pending: e.pending.sort(byWindow),
+      upcoming: e.upcoming.sort(byWindow),
+      overdue: e.pending.some((x) => x.status === 'overdue'),
+      deadline: e.pending.reduce((m, x) => (!m || x.window.to < m ? x.window.to : m), null),
+      nextFrom: e.upcoming.reduce((m, x) => (!m || x.window.from < m ? x.window.from : m), null)
+    }))
+    .filter((e) => e.subs.length || e.pending.length || e.upcoming.length)
+    .sort((a, b) => b.pendingTotal - a.pendingTotal || b.upcomingTotal - a.upcomingTotal || a.name.localeCompare(b.name));
 }
 
-/** Marca como recebidas todas as partes pendentes de uma pessoa. */
+/** Marca como recebidas todas as partes já cobráveis de uma pessoa (fatura fechada). */
 export async function receiveAllFrom(key, opts) {
   const entry = peopleSummary().find((e) => e.key === key);
   if (!entry) return 0;

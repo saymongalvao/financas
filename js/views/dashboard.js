@@ -148,13 +148,25 @@ function subscriptionsBlock() {
           <div><span class="label">Sua parte por mês</span><strong class="num">${fmt(subscriptionsMonthlyEquivalent({ mine: true }))}</strong></div>
         </div>
         ${(() => {
-          const pend = pendingShares();
-          if (!pend.length) return '';
+          const pend = pendingShares({ include: 'chargeable' });
+          const later = pendingShares({ include: 'upcoming' });
+          if (!pend.length && !later.length) return '';
+          if (!pend.length) {
+            const amtL = later.reduce((a, x) => a + x.pendingAmount, 0);
+            const from = later.reduce((m, x) => (!m || x.window.from < m ? x.window.from : m), null);
+            return `<a class="row tappable receivable" href="#/pessoas">
+              <span class="tile">${icon('users', 18)}</span>
+              <span class="row-main"><span class="row-title">Na fatura aberta</span><span class="row-sub num">cobrar das pessoas a partir de ${dateBR(from).slice(0, 5)}</span></span>
+              <span class="num amount muted-amount">${fmt(amtL)}</span>${icon('chevronRight', 18)}
+            </a>`;
+          }
           const amt = pend.reduce((a, x) => a + x.pendingAmount, 0);
           const ppl = pend.reduce((a, x) => a + x.pending.length, 0);
+          const overdue = pend.some((x) => x.status === 'overdue');
+          const until = pend.reduce((m, x) => (!m || x.window.to < m ? x.window.to : m), null);
           return `<a class="row tappable receivable" href="#/pessoas">
             <span class="tile pos-tile">${icon('users', 18)}</span>
-            <span class="row-main"><span class="row-title">A receber</span><span class="row-sub">${ppl} pagamento${ppl === 1 ? '' : 's'} pendente${ppl === 1 ? '' : 's'}</span></span>
+            <span class="row-main"><span class="row-title">Cobrar agora</span><span class="row-sub num">${ppl} pagamento${ppl === 1 ? '' : 's'} · ${overdue ? 'há atrasados' : `até ${dateBR(until).slice(0, 5)}`}</span></span>
             <span class="num amount pos">${fmt(amt)}</span>${icon('chevronRight', 18)}
           </a>`;
         })()}

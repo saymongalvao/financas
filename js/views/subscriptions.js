@@ -36,46 +36,60 @@ function peopleLink() {
   if (!people.length) return '';
   const total = people.reduce((a, p) => a + p.pendingTotal, 0);
   const owing = people.filter((p) => p.pendingTotal > 0);
+  const upcoming = people.reduce((a, p) => a + p.upcomingTotal, 0);
+  const nextFrom = people.reduce((m, p) => (p.nextFrom && (!m || p.nextFrom < m) ? p.nextFrom : m), null);
   return `<a class="notice people-link" href="#/pessoas">
     <span class="tile pos-tile">${icon('users', 18)}</span>
     <span class="notice-copy"><strong>Pessoas</strong><small>${owing.length
-      ? `${owing.map((p) => escapeHTML(p.name.split(' ')[0])).slice(0, 3).join(', ')}${owing.length > 3 ? ` e mais ${owing.length - 3}` : ''} · ${fmt(total)} a receber`
-      : `${people.length} pessoa${people.length === 1 ? '' : 's'} · todo mundo em dia`}</small></span>
+      ? `${owing.map((p) => escapeHTML(p.name.split(' ')[0])).slice(0, 3).join(', ')}${owing.length > 3 ? ` e mais ${owing.length - 3}` : ''} · ${fmt(total)} para cobrar`
+      : upcoming
+        ? `${fmt(upcoming)} na fatura aberta · cobrar a partir de ${dateBR(nextFrom).slice(0, 5)}`
+        : `${people.length} pessoa${people.length === 1 ? '' : 's'} · todo mundo em dia`}</small></span>
     ${icon('chevronRight', 18)}
   </a>`;
 }
 
+function shareRow({ charge, people: ps, pending, pendingAmount, mine, window, status }) {
+  const c = catById(charge.categoryId);
+  const tag = status === 'upcoming'
+    ? `<span class="pill">cobrar ${dateBR(window.from).slice(0, 5)}–${dateBR(window.to).slice(0, 5)}</span>`
+    : status === 'overdue' ? '<span class="pill danger">atrasado</span>' : `<span class="pill warn">até ${dateBR(window.to).slice(0, 5)}</span>`;
+  const where = window.card ? `Fatura ${dateBR(window.to).slice(0, 5)} · cobrada ${dateBR(charge.date).slice(0, 5)}` : `Cobrada ${dateBR(charge.date).slice(0, 5)}`;
+  return `<li class="share-item${status === 'upcoming' ? ' upcoming' : ''}">
+    <div class="row">
+      ${avatar(charge.description, c.color, '', subLogo(charge.subscriptionId))}
+      <div class="row-main">
+        <span class="row-title">${escapeHTML(charge.description)}</span>
+        <span class="row-sub num">${where} · você ${fmt(mine)}</span>
+        <span class="row-sub num">${tag} faltam ${pending.length} de ${ps.length}</span>
+      </div>
+      <div class="row-end"><span class="num amount ${status === 'upcoming' ? 'muted-amount' : 'pos'}">${fmt(pendingAmount)}</span></div>
+    </div>
+    <div class="share-people">
+      ${ps.map((p) => p.receivedAt
+        ? `<button type="button" class="person paid" data-undo="${escapeHTML(charge.id)}|${escapeHTML(p.id)}" aria-label="${escapeHTML(p.name)} já pagou. Toque para desfazer">${icon('check', 14)}${escapeHTML(p.name)} <span class="num">${fmt(p.amount)}</span></button>`
+        : `<button type="button" class="person" data-recv="${escapeHTML(charge.id)}|${escapeHTML(p.id)}" aria-label="Marcar que ${escapeHTML(p.name)} pagou">${escapeHTML(p.name)} <span class="num">${fmt(p.amount)}</span></button>`).join('')}
+    </div>
+  </li>`;
+}
+
 function sharesBlock() {
-  const list = pendingShares();
-  if (!list.length) return '';
+  const now = pendingShares({ include: 'chargeable' });
+  const later = pendingShares({ include: 'upcoming' });
+  if (!now.length && !later.length) return '';
   return `
+    ${now.length ? `
     <section class="section">
-      <header class="section-head"><h2>A receber</h2><a href="#/pessoas" class="section-link">Por pessoa${icon('chevronRight', 16)}</a></header>
-      <ul class="panel rows">
-        ${list.map(({ charge, people: ps, pending, pendingAmount, mine }) => {
-          const c = catById(charge.categoryId);
-          const card = cardForMethod(charge.method);
-          const when = card ? `fatura ${dateBR(invoiceFor(card, charge.date).dueDate).slice(0, 5)}` : dateBR(charge.date).slice(0, 5);
-          return `<li class="share-item">
-            <div class="row">
-              ${avatar(charge.description, c.color, '', subLogo(charge.subscriptionId))}
-              <div class="row-main">
-                <span class="row-title">${escapeHTML(charge.description)}</span>
-                <span class="row-sub num">Faltam ${pending.length} de ${ps.length} · você ${fmt(mine)}</span>
-                <span class="row-sub num">${when === dateBR(charge.date).slice(0, 5) ? `Cobrada em ${when}` : `Na ${when}`}</span>
-              </div>
-              <div class="row-end"><span class="num amount pos">${fmt(pendingAmount)}</span><span class="meta">a receber</span></div>
-            </div>
-            <div class="share-people">
-              ${ps.map((p) => p.receivedAt
-                ? `<button type="button" class="person paid" data-undo="${escapeHTML(charge.id)}|${escapeHTML(p.id)}" aria-label="${escapeHTML(p.name)} já pagou. Toque para desfazer">${icon('check', 14)}${escapeHTML(p.name)} <span class="num">${fmt(p.amount)}</span></button>`
-                : `<button type="button" class="person" data-recv="${escapeHTML(charge.id)}|${escapeHTML(p.id)}" aria-label="Marcar que ${escapeHTML(p.name)} pagou">${escapeHTML(p.name)} <span class="num">${fmt(p.amount)}</span></button>`).join('')}
-            </div>
-          </li>`;
-        }).join('')}
-      </ul>
+      <header class="section-head"><h2>Cobrar agora</h2><a href="#/pessoas" class="section-link">Por pessoa${icon('chevronRight', 16)}</a></header>
+      <ul class="panel rows">${now.map(shareRow).join('')}</ul>
       <p class="footnote">Toque no nome quando a pessoa te pagar: o valor entra no saldo e sai dos seus gastos. Toque de novo para desfazer.</p>
-    </section>`;
+    </section>` : ''}
+    ${later.length ? `
+    <section class="section">
+      <header class="section-head"><h2>Na fatura aberta</h2>${now.length ? '' : `<a href="#/pessoas" class="section-link">Por pessoa${icon('chevronRight', 16)}</a>`}</header>
+      <ul class="panel rows">${later.map(shareRow).join('')}</ul>
+      <p class="footnote">Essas partes entram para cobrança quando a fatura fechar. Se alguém já pagou, toque no nome.</p>
+    </section>` : ''}`;
 }
 
 export function render(view) {
