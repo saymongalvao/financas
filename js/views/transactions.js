@@ -7,6 +7,8 @@ import { openTransactionForm } from '../forms.js';
 import { emptyState, avatar, catAvatar, toast } from '../ui.js';
 import { icon } from '../icons.js';
 
+let chipsScroll = 0; // posição horizontal da faixa de categorias, mantida entre redesenhos
+
 const filters = {
   period: 'month', // month | invoice | year | all | custom
   cardId: null,
@@ -257,6 +259,13 @@ export function render(view) {
 
   const rerender = () => render(view);
 
+  // Restaura a rolagem da faixa de categorias e acompanha as mudanças.
+  const chips = view.querySelector('.cat-chips');
+  if (chips) {
+    chips.scrollLeft = chipsScroll;
+    chips.addEventListener('scroll', () => { chipsScroll = chips.scrollLeft; }, { passive: true });
+  }
+
   view.onclick = async (e) => {
     const tx = e.target.closest('[data-tx]');
     if (tx) {
@@ -275,6 +284,7 @@ export function render(view) {
     }
     const period = e.target.closest('[data-period]');
     if (period) {
+      chipsScroll = 0; // período novo: categorias recomeçam do início
       filters.period = period.dataset.period;
       rerender();
       return;
